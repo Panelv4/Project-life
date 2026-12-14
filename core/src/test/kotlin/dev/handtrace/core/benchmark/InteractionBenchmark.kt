@@ -110,12 +110,25 @@ class InteractionBenchmark {
             append("===========================================================================")
         }
         println(report)
+        writeReport(report)
 
         // The assertion is deliberately loose: it catches algorithmic regressions (an accidental
         // per-frame allocation storm or an O(n²) probe), not machine noise.
         assertTrue("mean update $meanMs ms should stay far below one frame budget", meanMs < 8.0)
         assertTrue("the pattern actually played notes", presses > 40)
         assertTrue(piano.objects().isNotEmpty())
+    }
+
+    /**
+     * Publishes the measurement to `build/reports/interaction-benchmark.txt` so CI can attach it to the
+     * performance report verbatim. A missing directory (plain JVM run outside Gradle) is not an error.
+     */
+    private fun writeReport(report: String) {
+        runCatching {
+            val file = java.io.File("build/reports/interaction-benchmark.txt")
+            file.parentFile?.mkdirs()
+            file.writeText(report)
+        }
     }
 
     private fun input(frame: Int): EnvironmentInput {

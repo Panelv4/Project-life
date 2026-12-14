@@ -72,6 +72,28 @@ jobs:
             app/build/reports/**
           if-no-files-found: ignore
 
+      - name: Publish interaction benchmark
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          REPORT=core/build/reports/interaction-benchmark.txt
+          if [ ! -f "$REPORT" ]; then
+            echo "no benchmark report produced"
+            exit 0
+          fi
+          {
+            echo "Interaction benchmark on commit \`${COMMIT_SHA:0:8}\` — $RUN_URL"
+            echo ""
+            echo '```'
+            cat "$REPORT"
+            echo '```'
+          } > /tmp/benchmark-comment.md
+          gh issue comment 1 --repo "$REPO" --body-file /tmp/benchmark-comment.md || true
+
       - name: Publish failure diagnostics
         if: failure()
         env:
