@@ -44,6 +44,16 @@ a property of the design or the platform, not a bug being hidden.
 14. **Model delegate.** MediaPipe runs on CPU by default; GPU delegation is requested and reported
     when available, otherwise the app states `CPU` and performance reflects it.
 
+17. **Stall recovery is proven on the JVM, not on hardware.** `TrackingLifecycle` detects a stopped
+    camera, a silent detector and a non-updating UI, and rebuilds them; its transitions and ownership
+    rules are covered by 120 randomised sequences plus scenario tests. No real camera or MediaPipe
+    session ever stalled (or ran) in the build environment, so the *device-level* behaviour of the
+    recovery path is unverified. If the pipeline reports a stalled stage on hardware, read
+    [LIFECYCLE.md](LIFECYCLE.md) §7 before assuming the state machine is wrong.
+18. **A camera the system refuses to release cannot be recovered by software** (e.g. another app
+    holding it). The app then shows the failing stage and retries with backoff instead of pretending to
+    track — a deliberate choice over silently freezing.
+
 ## Not verified in this build
 
 15. **Physical two-device measurement was not performed.** No camera pair, no printed checkerboard

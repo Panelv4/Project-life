@@ -29,6 +29,7 @@ notebook) — nothing in the measurement path depends on the Android UI.
 | `diagnostics` | `FpsCounter`, `RollingStat`, latency histograms |
 | `synthetic` | `SyntheticStereo`: ground-truth hand + rig + projection, used by tests to check the pipeline recovers known geometry |
 | `validation` | experiments A–G over recorded frames |
+| `lifecycle` | `TrackingLifecycle`: the pipeline state machine, resource-owning commands, staged recovery and watchdog shared by both roles (see [LIFECYCLE.md](LIFECYCLE.md)) |
 
 ## :app
 
@@ -45,6 +46,12 @@ notebook) — nothing in the measurement path depends on the Android UI.
 | `recording` | `SessionRecorder` (start/pause/resume/stop, JSONL append, metadata, auto export) |
 | `visualization` | OpenGL ES 2.0 renderer (bones, joints, axes), orbit/zoom view, Compose wrapper |
 | `ui` | Compose screens: Home, MASTER (Track/3D/Diag/Record), SECONDARY, Calibration, Sessions, Settings, Validation, Docs |
+
+Camera binding, the MediaPipe landmarker, the checkerboard detector, the reconstruction pipeline and
+the peer capture notifications are **owned by exactly one object per role** and are only touched by
+executing lifecycle commands. No screen, button or callback allocates or releases them directly; that
+is what makes duplicate pipelines and concurrent mode switches impossible rather than unlikely
+([LIFECYCLE.md](LIFECYCLE.md)).
 
 ## Data flow
 

@@ -17,9 +17,9 @@ states plainly where verification was impossible in this environment.
 | Modules | `:core` (pure Kotlin/JVM engine), `:app` (Android application) |
 | Kotlin / AGP / Gradle | 2.0.21 / 8.7.3 / 8.11.1, JDK 17 |
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
-| Automated tests | 130 (126 in `:core`, 4 in `:app`), all passing |
+| Automated tests | 154 (150 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
-| Latest green run | GitHub Actions run `49235274633` (commit `7a12d9c`) |
+| Latest green run | GitHub Actions run `49258762195` (commit `1f2e364`) |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
 | Bundled model | `app/src/main/assets/hand_landmarker.task`, 7,819,105 B, sha256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
@@ -133,7 +133,13 @@ Everything below is exercised by tests that run on plain JVM in CI, or by the bu
   "missing" rather than "valid", and the replay description reports the recorded separation and
   reliability.
 
-### A15. Application code health
+### A15. Pipeline lifecycle (state machine, ownership, recovery)
+* `TrackingLifecycle` is a pure-Kotlin state machine; its transitions, resource ownership and recovery
+  behaviour are proven by 24 JVM tests (154 in total), including **120 randomised lifecycle sequences**
+  (2 400+ actions) that assert ownership invariants after every action and require every sequence to
+  reach verified live tracking again. Details in §8 and `docs/LIFECYCLE.md`.
+
+### A16. Application code health
 * The whole `:app` module compiles in CI (CameraX, MediaPipe, OpenCV, WebSocket, Room, Compose,
   OpenGL ES all wired and type-checked).
 * No `TODO`/`FIXME`/placeholder markers remain in the sources (checked in the final tree).
@@ -169,6 +175,10 @@ Consequently, the following are **not** claimed anywhere in this repository:
 Every number that appears in the app, in the docs and in this report is either (a) produced by the
 deterministic synthetic rig in tests, or (b) labelled as unverified/absent.
 
+This is also why the frozen-virtual-hand fix (§8) is reported as *plausibly fixed, not device-verified*:
+its mechanisms are visible in the platform-facing code paths and its recovery logic is proven on the
+JVM, but no camera, MediaPipe graph or CameraX session was ever run here.
+
 ---
 
 ## D. Implemented but not verified (needs hardware)
@@ -184,6 +194,7 @@ deterministic synthetic rig in tests, or (b) labelled as unverified/absent.
 | Room persistence, JSONL recording, file exports on device | Yes | needs app storage |
 | Performance counters (FPS, latencies, throughput) | Yes | values are only meaningful on hardware |
 | Validation experiments A–G on real recordings | Yes | needs real recordings |
+| Lifecycle stall detection and automatic recovery (camera rebind, tracker rebuild, staged verification) | Yes | needs a real camera/MediaPipe session to stall |
 
 ### How to verify on hardware (checklist)
 
@@ -196,7 +207,10 @@ deterministic synthetic rig in tests, or (b) labelled as unverified/absent.
    (experiment B).
 6. Record, export, and check the JSON/CSV files open in a spreadsheet and contain the raw 2D
    observations.
-7. Only then fill in performance and accuracy numbers — per device pair.
+7. Lifecycle: enter/leave calibration 20× while moving the board, switch tabs while tracking,
+   background the app for 5 minutes and return, drop Wi-Fi and restore it. The pipeline card must never
+   show a stalled stage without a recovery attempt in Diagnostics, and the hand must resume by itself.
+8. Only then fill in performance and accuracy numbers — per device pair.
 
 ---
 
@@ -223,7 +237,12 @@ Every item below was found by an automated build/test failure and fixed in code,
    Float/Double mix-ups, primitive-array `mapNotNull`, `Mat3` missing operators, and a server property
    shadowed by Java-WebSocket's inherited `getConnections()` — all compile-time failures surfaced by
    CI and fixed at the source.
-10. **Two test fixtures were themselves wrong** (a hand too close to the lens so fingertips fell
+10. **Three lifecycle defects found while fixing the frozen-hand bug** (details in §8): a late
+    MediaPipe/tracker error after `stop()` re-armed the hand tracker on a stopped device; the recovery
+    stage was overwritten by the *current* missing stage, so the UI misreported what had failed; and
+    the camera frame timestamp accessor clashed with its backing field. All three were caught by the
+    new tests and the app compile in CI, not by inspection.
+11. **Two test fixtures were themselves wrong** (a hand too close to the lens so fingertips fell
     outside the frame; a 33° ray angle where the geometry gives 30.96°) — corrected, with the
     reasoning recorded in the code.
 
@@ -255,11 +274,112 @@ Artifacts: `app/build/outputs/apk/debug/app-debug.apk` (CI: `HandTrace-debug.apk
 
 Documentation: `docs/ARCHITECTURE.md`, `docs/COORDINATE_SYSTEMS.md`, `docs/CALIBRATION.md`,
 `docs/PROTOCOL.md`, `docs/DATASET_FORMAT.md`, `docs/JOINT_ANGLES.md`, `docs/VALIDATION.md`,
-`docs/PERFORMANCE.md`, `docs/DEVICE_SETUP.md`, `docs/KNOWN_LIMITATIONS.md`.
+`docs/PERFORMANCE.md`, `docs/DEVICE_SETUP.md`, `docs/LIFECYCLE.md`, `docs/KNOWN_LIMITATIONS.md`.
 
 ---
 
-## 8. Bottom line
+## 8. Lifecycle reliability work package (frozen virtual hand)
+
+Reported symptom: after entering and leaving calibration the reconstructed hand could stop moving and
+never resume until the app was restarted. This section states what was found, what was changed, what
+is proven by automation, and what is explicitly **not** proven here.
+
+### 8.1 Confirmed mechanisms (why the hand could freeze *permanently*)
+
+The defect was not a single missing line. The audit produced three independent mechanisms that each
+end in "frames keep arriving, nothing is ever displayed again", plus the absence of any supervision
+that could notice it:
+
+| # | Mechanism | Why it was permanent |
+| --- | --- | --- |
+| 1 | **Non-monotonic MediaPipe timestamps.** `FrameTimestamps` labels a capture time as sensor hardware when the HAL exposes one and otherwise falls back to frame-receipt time. When that source flips (or restarts across a camera rebind), the value handed to `detectAsync` goes backwards. MediaPipe then rejects *every* later timestamp for the lifetime of that graph: frames are consumed, no result is produced, and only a newly built landmarker recovers — i.e. an app restart. | The graph was never rebuilt; the only trace was one log line per frame. |
+| 2 | **Camera binding churn / executor lifetime.** `attachPreview()` rebound the camera every time the preview composable was recreated (each tab switch, and once per calibration visit), and `unbind()` shut the analysis executor down while the `ImageAnalysis` use case could still dispatch to it. A task rejected by a shut-down executor never closes its `ImageProxy`; with `STRATEGY_KEEP_ONLY_LATEST` that stalls frame delivery for good. | Binding requests had no generation guard, and a dead analyser was never replaced. |
+| 3 | **No liveness supervision.** `cameraRunning` was set when a bind *request* was issued, not when frames arrived. Nothing checked that the detector produced results or that the UI received them, so `state.latest` simply stayed on the last reconstruction. | A stall was indistinguishable from a still hand. |
+
+Calibration contributed the trigger conditions for all three: it stops consuming tracker frames (so the
+tracker sits idle while timestamps keep advancing), it shares the same camera session while the UI
+swaps previews and screens, and leaving it re-enters tracking without verifying anything.
+
+### 8.2 Architecture: before and after
+
+**Before** — one `Mode { IDLE, TRACKING, CALIBRATION }` field in the master's state, read by the frame
+callback, plus independent booleans (`cameraRunning`, `calibrationMode`, `modelDelegate`) mutated by
+whichever code path needed them, with resources created/destroyed ad hoc.
+
+**After** — `dev.handtrace.core.lifecycle.TrackingLifecycle`, a pure-Kotlin state machine (no Android
+types, every method takes the monotonic time, so it is fully JVM-testable):
+
+* states: `INITIALIZING`, `LIVE_TRACKING`, `CALIBRATION_PREPARATION`, `CALIBRATION_CAPTURE`,
+  `CALIBRATION_PROCESSING`, `CALIBRATION_COMPLETE`, `TRACKING_RECOVERY`, `ERROR`;
+* the state *derives* the single frame consumer, so a frame can never be given to both the tracker and
+  the board detector, and during a hand-over it is given to neither;
+* resources are owned through `LifecycleCommand`s (`BIND_CAMERA`, `UNBIND_CAMERA`, `START_TRACKER`,
+  `RESTART_TRACKER`, `STOP_TRACKER`, calibration collection, peer notifications, `RESET_PIPELINE`) with
+  duplicate suppression, so a repeated recovery cannot stack two bindings or two landmarkers;
+* a watchdog (100 ms monitoring cadence, no correctness sleeps) detects *camera frames*, *detector
+  results* and *UI dispatch* separately, drives a bounded recovery, and names the stage that is still
+  failing; exhausted recovery ends in `ERROR` with that stage attached and auto-retries every 2 s;
+* background/foreground pause and re-arm the watchdog, so a system-released camera session is detected
+  and rebuilt without user action;
+* `enterCalibration()` is refused from `ERROR`, and every exit path (complete, cancel, failed solve,
+  solve timeout, camera death during capture) returns through verification instead of a flag flip.
+
+Both the MASTER and SECONDARY controllers use it; `State.mode` is now derived from the lifecycle
+snapshot, and the UI shows the state, the age of the last frame/detector result/UI update, and — when
+unhealthy — the exact failing stage with a "Rebuild pipeline" button.
+
+### 8.3 Files changed
+
+| File | Change |
+| --- | --- |
+| `core/.../lifecycle/TrackingLifecycle.kt` | **new** — state machine, commands, staged verification, watchdog, bounded retries, transition log, durable last outcome |
+| `app/.../camera/CameraController.kt` | generation-guarded idempotent binding; preview re-attach without restarting the session; analyzer cleared before session release and executor retired after; analysis works without a preview; frame liveness measured on the analysis thread |
+| `app/.../tracking/MediaPipeHandTracker.kt` | strictly increasing submitted timestamp (rewinds repaired and counted; the observation keeps the true capture timestamp); repeated `detectAsync` failures escalated instead of logged |
+| `app/.../master/MasterController.kt` | lifecycle wiring, command executor, watchdog, sink-based frame routing, late-result rejection, calibration entry/exit through the machine, durable outcomes, peer-link diagnosis |
+| `app/.../secondary/SecondaryController.kt` | same machine, same guarantees on the phone (it can freeze identically) |
+| `app/.../ui/Components.kt`, `MasterScreen.kt`, `SecondaryScreen.kt`, `CalibrationScreen.kt`, `AppHost.kt` | pipeline health card + recover button; cached `PreviewView`; explicit "no reconstruction" state; foreground/background bridge |
+| `core/src/test/.../lifecycle/` | **new** test suites (below) |
+| `docs/LIFECYCLE.md` | **new** — states, transition table, watchdog, recovery, field diagnosis |
+
+### 8.4 Regression tests added (all passing in CI)
+
+| Suite | Content |
+| --- | --- |
+| `TrackingLifecycleTest` (21 tests) | duplicate start; **50 enter/exit calibration cycles**; cancel; incomplete capture; failed solve; solve timeout → `ERROR` → recovery; camera stall → rebind; detector stall (frames but no observations) → tracker rebuild **without** rebinding the camera; UI-dispatch stall; recovery exhaustion naming the stage; failed camera bind as a lifecycle event; background/foreground; phone disconnect/reconnect; camera death during calibration; frame-consumer exclusivity; manual recovery from **every** stage; calibration refused from `ERROR`; invalid events ignored; shutdown releases every resource; transition log contiguity |
+| `TrackingLifecycleSequenceTest` (3 tests) | **120 seeded random sequences** (2 400+ actions: start/tick/frames/enter/capture/solve/fail/cancel/camera failure/tracker failure/peer connect+disconnect/background/foreground/recover/shutdown/silent stall) asserting ownership invariants after *every* action and requiring each sequence to reach verified live tracking again; 200 rapid calibration toggles; 60-step alternating camera/detector failure loop |
+
+Suite totals: **154 automated tests (150 `:core`, 4 `:app`)**, all green in run `49258762195` at commit
+`1f2e364`. The randomised sequences caught two real defects that the scenario tests did not (a failure
+event resurrecting resources on a stopped pipeline; the recovery stage misreporting), which is the
+point of having them.
+
+### 8.5 What is *not* verified (read this before trusting the fix)
+
+* **No physical Android hardware was available in this environment.** The reported symptom was not
+  reproduced on a device here, and no camera, MediaPipe or CameraX behaviour was exercised at runtime.
+  The mechanisms in §8.1 are established by reading the platform-facing code paths (`FrameTimestamps`
+  could return two different clocks; `CameraController` did shut the executor down while the use case
+  was still bound; MediaPipe's live-stream graphs do reject non-monotonic timestamps) and the fixes are
+  proven only at the level of the state machine and the compile.
+* Therefore: the frozen-hand issue must be considered **plausibly fixed, not device-verified**. Section C
+  of this report stays empty for exactly this reason.
+* The hardware checklist in §D applies, with these additions: enter/exit calibration 20× while walking
+  around the board; switch tabs while tracking; background the app for 5 minutes and return; disable
+  Wi-Fi mid-session and re-enable it; and confirm the pipeline card never shows a stalled stage without
+  a recovery attempt in the log. `docs/LIFECYCLE.md` §7 explains how to read a stall if one occurs.
+
+### 8.6 Remaining known risks
+
+1. Recovery cannot repair a camera that the OS refuses to hand out (another app holding it): the UI
+   will show `camera frames` and keep retrying with backoff instead of pretending to track.
+2. MediaPipe itself remains a black box: a graph that stops producing results is detected (no results
+   for 900 ms) and rebuilt, but the underlying cause on a given device is only visible in its own logs.
+3. The watchdog uses monotonic time only. A device whose `elapsedRealtime` jumps (rare) would produce
+   one spurious recovery, which is bounded and self-healing.
+
+---
+
+## 9. Bottom line
 
 HandTrace v0.1 is a complete, compiling, unit-tested implementation of a two-device stereo hand
 capture pipeline: real calibration math, real triangulation with honest per-landmark validity, real
