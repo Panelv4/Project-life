@@ -111,6 +111,8 @@ class TrackingLifecycleSequenceTest {
     private fun FakeRig.checkStructural(status: String) {
         checkInvariants()
         assertTrue(violations.isEmpty(), "$status: ${violations.joinToString("; ")}")
+        // Violations are per-step: keeping them would report an old, already-diagnosed problem.
+        violations.clear()
 
         val snapshot = lifecycle.snapshot(now)
         assertEquals(lifecycle.resources.cameraBound, snapshot.resources.cameraBound, "$status: snapshot drift")

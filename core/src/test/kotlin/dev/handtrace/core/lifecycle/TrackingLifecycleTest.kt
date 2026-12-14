@@ -127,9 +127,15 @@ class FakeRig(
         }
     }
 
-    /** One analysis frame; routed exactly the way the controller routes it. */
+    /**
+     * One analysis frame, routed exactly the way the controller routes it — and preceded by the
+     * watchdog tick the controller's monitor runs independently (every 100 ms; 33 ms here, which is
+     * a stricter cadence than the app and therefore a stronger test).
+     */
     fun frame(withObservation: Boolean = true, withUiDispatch: Boolean = true) {
         advance(33)
+        lifecycle.tick(now)
+        execute()
         val sink = lifecycle.frameSink
         when (sink) {
             FrameSink.TRACKER -> {
@@ -268,7 +274,10 @@ class TrackingLifecycleTest {
         rig.lifecycle.finishCalibration(rig.now, succeeded = false, detail = "only 1 of 8 required views")
         rig.execute()
         assertTrue(rig.driveUntilHealthy())
-        assertTrue(rig.lifecycle.message.contains("1 of 8"), "failure must stay visible: ${rig.lifecycle.message}")
+        assertTrue(
+            rig.lifecycle.lastOutcome.contains("1 of 8"),
+            "the calibration outcome must survive recovery: '${rig.lifecycle.lastOutcome}'",
+        )
         assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
     }
 
@@ -292,7 +301,10 @@ class TrackingLifecycleTest {
         rig.lifecycle.finishCalibration(rig.now, succeeded = false, detail = "solve failed: degenerate geometry")
         rig.execute()
         assertTrue(rig.driveUntilHealthy(), "state=${rig.lifecycle.state}")
-        assertTrue(rig.lifecycle.message.contains("degenerate"))
+        assertTrue(
+            rig.lifecycle.lastOutcome.contains("degenerate"),
+            "the solve failure must stay visible after recovery: '${rig.lifecycle.lastOutcome}'",
+        )
     }
 
     @Test

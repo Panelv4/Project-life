@@ -136,6 +136,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         val lastUiDispatchAgeMs: Long,
         val peerLinked: Boolean,
         val message: String,
+        val lastOutcome: String,
     )
 
     var state: TrackingState = TrackingState.INITIALIZING
@@ -163,6 +164,14 @@ class TrackingLifecycle(private val config: Config = Config()) {
         private set
 
     var message: String = ""
+        private set
+
+    /**
+     * Durable, user-facing outcome of the last deliberate operation (calibration result, failure
+     * reason). Unlike [message] it is never cleared by a recovery, so "the solve failed because …"
+     * cannot vanish the moment the pipeline comes back.
+     */
+    var lastOutcome: String = ""
         private set
 
     var duplicateStarts: Int = 0
@@ -273,6 +282,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         transition(nowMs, TrackingState.INITIALIZING, TrackingState.LIVE_TRACKING, "start")
         verification = RecoveryVerification()
         message = ""
+        lastOutcome = ""
         return true
     }
 
@@ -345,6 +355,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         transition(nowMs, state, TrackingState.CALIBRATION_PREPARATION, "enterCalibration")
         deadlineMs = nowMs + config.calibrationPrepareTimeoutMs
         stage = RecoveryStage.NONE
+        lastOutcome = ""
         message = "calibration: preparing board capture"
         return true
     }
@@ -394,6 +405,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         }
         lastNowMs = nowMs
         message = detail
+        if (detail.isNotBlank()) lastOutcome = detail
         if (!returnToCapture) {
             finishCalibration(nowMs, succeeded, detail)
             return
@@ -425,6 +437,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         if (resources.peerNotifiedCapture) request(LifecycleCommand.NOTIFY_PEER_IDLE)
         transition(nowMs, state, TrackingState.CALIBRATION_COMPLETE, if (succeeded) "calibration complete" else "calibration failed: $detail")
         message = if (succeeded) detail.ifBlank { "calibration complete" } else "calibration failed: $detail"
+        lastOutcome = message
         resumeTracking(nowMs, if (succeeded) "resume after calibration" else "resume after failed calibration")
     }
 
@@ -440,6 +453,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         if (resources.collectingBoardViews) request(LifecycleCommand.STOP_CALIBRATION_COLLECTION)
         if (resources.peerNotifiedCapture) request(LifecycleCommand.NOTIFY_PEER_IDLE)
         message = "calibration $reason"
+        lastOutcome = message
         resumeTracking(nowMs, "calibration $reason")
         return true
     }
@@ -486,6 +500,10 @@ class TrackingLifecycle(private val config: Config = Config()) {
 
     @Synchronized
     fun onCameraFailure(nowMs: Long, detail: String) {
+        if (!running) {
+            note(nowMs, "camera failure ignored: lifecycle not running ($detail)")
+            return
+        }
         lastNowMs = nowMs
         message = detail
         if (isCalibrating) {
@@ -498,6 +516,10 @@ class TrackingLifecycle(private val config: Config = Config()) {
 
     @Synchronized
     fun onTrackerFailure(nowMs: Long, detail: String) {
+        if (!running) {
+            note(nowMs, "tracker failure ignored: lifecycle not running ($detail)")
+            return
+        }
         lastNowMs = nowMs
         message = detail
         if (isCalibrating) {
@@ -565,20 +587,19 @@ class TrackingLifecycle(private val config: Config = Config()) {
 
             TrackingState.TRACKING_RECOVERY -> {
                 evaluateRecovery(nowMs)
-                if (state == TrackingState.TRACKING_RECOVERY && !verification.complete) {
-                    // Name the stage that is *still* missing: this is the exact stage the UI reports
-                    // and the one a retry must re-arm (camera vs tracker vs UI dispatch).
-                    stage = verification.failingStage()
-                }
                 if (state == TrackingState.TRACKING_RECOVERY && nowMs >= deadlineMs) {
+                    // Re-arm exactly the resource that is still missing, which is not necessarily the
+                    // one that failed first (a dead camera repairs into a tracker that also died).
+                    val target = verification.failingStage().takeIf { it != RecoveryStage.NONE } ?: stage
+                    stage = target
                     if (recoveryAttempts >= config.maxRecoveryAttempts) {
-                        fail(nowMs, stage, "recovery failed after $recoveryAttempts attempts: ${describeStage(stage)}")
+                        fail(nowMs, target, "recovery failed after $recoveryAttempts attempts: ${describeStage(target)}")
                     } else {
                         recoveryAttempts++
                         recoveryCount++
                         beginRecoveryCommands(nowMs)
                         deadlineMs = nowMs + config.recoveryTimeoutMs
-                        message = "recovery attempt $recoveryAttempts (${describeStage(stage)})"
+                        message = "recovery attempt $recoveryAttempts (${describeStage(target)})"
                     }
                 }
             }
@@ -645,6 +666,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
     // ------------------------------------------------------------------ internals
 
     private fun beginRecovery(nowMs: Long, failedStage: RecoveryStage, detail: String) {
+        if (!running) return
         if (state == TrackingState.TRACKING_RECOVERY) {
             // Already recovering: record what is failing now, but keep the existing attempt budget
             // and deadline. Restarting the budget on every failed repair would retry forever.
@@ -672,9 +694,9 @@ class TrackingLifecycle(private val config: Config = Config()) {
         deadlineMs = nowMs + config.recoveryTimeoutMs
     }
 
-    /** Re-arms exactly the resources that the failed stage needs — never duplicates them. */
-    private fun beginRecoveryCommands(nowMs: Long) {
-        when (stage) {
+    /** Re-arms exactly the resources that the given stage needs — never duplicates them. */
+    private fun beginRecoveryCommands(nowMs: Long, target: RecoveryStage = stage) {
+        when (target) {
             RecoveryStage.CAMERA_FRAMES -> {
                 // Force a full rebind: the camera may be bound to a surface that no longer exists or
                 // the session may have been released by the system.
@@ -710,6 +732,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
     private fun fail(nowMs: Long, failedStage: RecoveryStage, detail: String) {
         stage = failedStage
         message = detail
+        lastOutcome = detail
         transition(nowMs, state, TrackingState.ERROR, detail)
         deadlineMs = nowMs + config.errorRetryDelayMs
     }
@@ -834,6 +857,7 @@ class TrackingLifecycle(private val config: Config = Config()) {
         lastUiDispatchAgeMs = uiDispatchAgeMs(nowMs),
         peerLinked = peerLinked,
         message = message,
+        lastOutcome = lastOutcome,
     )
 
     @Synchronized

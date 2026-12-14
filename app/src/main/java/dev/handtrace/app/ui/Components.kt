@@ -254,7 +254,9 @@ fun PipelineHealthCard(
     val healthy = snapshot != null && snapshot.state == TrackingLifecycle.TrackingState.LIVE_TRACKING
     SectionCard(
         title = title,
-        subtitle = snapshot?.message?.takeIf { it.isNotBlank() } ?: if (healthy) "live tracking verified" else stateLabel,
+        subtitle = snapshot?.let { snapshot ->
+            snapshot.message.ifBlank { snapshot.lastOutcome }
+        }?.takeIf { it.isNotBlank() } ?: if (healthy) "live tracking verified" else stateLabel,
         modifier = modifier,
     ) {
         Column {

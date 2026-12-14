@@ -62,7 +62,7 @@ class CameraController(
     private var bindGeneration = 0
 
     private val frames = AtomicLong(0)
-    private var lastFrameAtMs: Long = 0L
+    private var lastFrameElapsedMs: Long = 0L
     private var consecutiveFrameErrors = 0
 
     var isBound: Boolean = false
@@ -77,12 +77,12 @@ class CameraController(
     val configuration: CameraConfiguration? get() = boundConfiguration
 
     /** Monotonic time (ms) at which the last analysis frame arrived; 0 when none has arrived yet. */
-    val lastFrameAtMs: Long get() = lastFrameAtMs
+    val lastFrameAtMs: Long get() = lastFrameElapsedMs
 
     val frameCount: Long get() = frames.get()
 
     fun frameAgeMs(nowMs: Long = SystemClock.elapsedRealtime()): Long =
-        if (lastFrameAtMs == 0L) Long.MAX_VALUE else nowMs - lastFrameAtMs
+        if (lastFrameElapsedMs == 0L) Long.MAX_VALUE else nowMs - lastFrameElapsedMs
 
     /**
      * Binds [previewView] (which may be null — analysis does not need a preview surface) with the
@@ -148,7 +148,7 @@ class CameraController(
                 previewUseCase = preview
                 analysisUseCase = analysis
                 isBound = true
-                lastFrameAtMs = 0L
+                lastFrameElapsedMs = 0L
                 consecutiveFrameErrors = 0
                 Log.i(TAG, "camera bound: ${configuration.label} ($boundCameraId, preview=${preview != null})")
             } catch (t: Throwable) {
@@ -190,7 +190,7 @@ class CameraController(
     private fun dispatch(image: ImageProxy, generation: Int) {
         // Liveness is measured before anything else can fail: the camera did deliver this frame.
         frames.incrementAndGet()
-        lastFrameAtMs = SystemClock.elapsedRealtime()
+        lastFrameElapsedMs = SystemClock.elapsedRealtime()
         try {
             if (generation != bindGeneration) return
             listener?.onImageAvailable(image)
@@ -235,7 +235,7 @@ class CameraController(
         boundConfiguration = null
         listener = null
         frames.set(0)
-        lastFrameAtMs = 0L
+        lastFrameElapsedMs = 0L
         consecutiveFrameErrors = 0
     }
 

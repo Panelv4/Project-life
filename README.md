@@ -73,6 +73,7 @@ Details: [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md).
 | Document | Contents |
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | module boundaries, data flow, threading, design rationale |
+| [docs/LIFECYCLE.md](docs/LIFECYCLE.md) | pipeline state machine, resource ownership, stall detection, recovery |
 | [docs/COORDINATE_SYSTEMS.md](docs/COORDINATE_SYSTEMS.md) | image / camera / stereo world / hand frames, units, time |
 | [docs/CALIBRATION.md](docs/CALIBRATION.md) | board, collection, solve, quality gates, invalidation |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | packet schema, clock sync, reconnection, failure handling |
