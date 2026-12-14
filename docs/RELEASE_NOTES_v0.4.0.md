@@ -91,7 +91,7 @@ events).
   (measured pitch, envelope, polyphony, voice stealing).
 * All pre-existing tests are unchanged and still green. No test was weakened or removed.
 * A measurement harness (`InteractionBenchmark`) prints the real cost of the interaction path on the
-  machine that runs it; see `FINAL_REPORT.md` §10.
+  machine that runs it; see `FINAL_REPORT.md` §9.3.
 
 ## Known limitations added in this release
 

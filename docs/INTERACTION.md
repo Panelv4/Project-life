@@ -9,6 +9,12 @@ verified with two cameras and a speaker are listed at the end as pending physica
 
 ---
 
+![Synthetic scene preview](assets/scene-preview.svg)
+
+*Not a screenshot: the image above is projected from the real key/panel geometry by `ScenePreviewTest`, with
+a scripted hand pose. It exists because no screenshot can be taken in this environment
+(KNOWN_LIMITATIONS §13); run `./gradlew :core:test --tests '*ScenePreviewTest*'` to regenerate it.*
+
 ## 1. The environment frame (layer 4)
 
 The stereo reconstructor works in **camera-1 optical coordinates**: X right, Y down, Z forward, millimetres,
@@ -57,7 +63,7 @@ Pads are **one-sided**: anything more than 40 mm behind the surface reports as "
 
 `Scene.near(point, radius)` rejects objects by bounding radius and then probes exactly, returning hits
 sorted by distance; `Scene.nearest` is the same with a single result. A scene with 18 key objects costs a
-few microseconds per fingertip (see the benchmark in `FINAL_REPORT.md`).
+few microseconds per fingertip (see the benchmark in `FINAL_REPORT.md` §9.3).
 
 ## 3. Fingertips: identity, smoothing, loss (layer 5)
 
@@ -97,6 +103,13 @@ Thresholds (all in millimetres, all configurable in `InteractionConfig`):
 | re-press | 90 ms after the previous press | — |
 | intent | fingertip slower than 1300 mm/s | — |
 | tracking loss | — | forced release after 200 ms |
+
+Where the numbers come from: every threshold above is a **default in code** — `InteractionConfig` for
+the state machine, `Fingertips.Config` for the 2 mm jitter radius, the 110 ms loss timeout and the 4 m/s
+glitch limit. They were chosen to be conservative for a ~30 fps stereo rig, not fitted to measured data:
+no device produced a number in this environment (KNOWN_LIMITATIONS §13, §19). They are `data class`
+parameters, so a rig can retune them without touching logic — and the benchmark in `FINAL_REPORT.md` §9.3
+re-runs unchanged, because it feeds the engine synthetic frames.
 
 These rules are what separate an intentional press from tracking noise:
 

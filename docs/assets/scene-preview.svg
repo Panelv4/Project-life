@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="440" viewBox="0 0 900 440">
+<rect width="900" height="440" fill="#0b0f19"/>
+<line x1="42.7" y1="16.4" x2="42.7" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="93.6" y1="16.4" x2="93.6" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="144.5" y1="16.4" x2="144.5" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="195.5" y1="16.4" x2="195.5" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="246.4" y1="16.4" x2="246.4" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="297.3" y1="16.4" x2="297.3" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="348.2" y1="16.4" x2="348.2" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="399.1" y1="16.4" x2="399.1" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="450.0" y1="16.4" x2="450.0" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="500.9" y1="16.4" x2="500.9" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="551.8" y1="16.4" x2="551.8" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="602.7" y1="16.4" x2="602.7" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="653.6" y1="16.4" x2="653.6" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="704.5" y1="16.4" x2="704.5" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="755.5" y1="16.4" x2="755.5" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="806.4" y1="16.4" x2="806.4" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<line x1="857.3" y1="16.4" x2="857.3" y2="423.6" stroke="#1a2133" stroke-width="1"/>
+<text x="24" y="34" font-family="monospace" font-size="18" fill="#e6e9f0">HandTrace v0.4.0 — virtual scene geometry</text>
+<text x="24" y="58" font-family="monospace" font-size="13" fill="#ff9f6e">SYNTHETIC PREVIEW — not a device screenshot</text>
+<text x="24" y="78" font-family="monospace" font-size="12" fill="#9aa4b8">geometry: the real PianoTool/ControlPanelTool objects, in millimetres</text>
+<text x="24" y="96" font-family="monospace" font-size="12" fill="#9aa4b8">hand: a scripted five-finger pose (no stereo reconstruction was involved)</text>
+<polygon points="305.4,153.8 338.0,153.8 338.0,286.2 305.4,286.2" fill="#3fc9a3" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="329.0,204.6 348.6,204.6 348.6,286.9 329.0,286.9" fill="#20242e" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="342.1,153.8 374.7,153.8 374.7,286.2 342.1,286.2" fill="#c9cfdd" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="366.1,204.6 385.7,204.6 385.7,286.9 366.1,286.9" fill="#20242e" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="378.7,153.8 411.3,153.8 411.3,286.2 378.7,286.2" fill="#3fc9a3" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="415.4,153.8 448.0,153.8 448.0,286.2 415.4,286.2" fill="#c9cfdd" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="440.2,204.6 459.8,204.6 459.8,286.9 440.2,286.9" fill="#20242e" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="452.0,153.8 484.6,153.8 484.6,286.2 452.0,286.2" fill="#c9cfdd" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="477.3,204.6 496.8,204.6 496.8,286.9 477.3,286.9" fill="#20242e" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="488.7,153.8 521.3,153.8 521.3,286.2 488.7,286.2" fill="#c9cfdd" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="514.3,204.6 533.9,204.6 533.9,286.9 514.3,286.9" fill="#20242e" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="525.3,153.8 557.9,153.8 557.9,286.2 525.3,286.2" fill="#c9cfdd" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="562.0,153.8 594.6,153.8 594.6,286.2 562.0,286.2" fill="#3fc9a3" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<text x="321.7" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">C4</text>
+<text x="358.4" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">D4</text>
+<text x="395.0" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">E4</text>
+<text x="431.7" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">F4</text>
+<text x="468.3" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">G4</text>
+<text x="505.0" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">A4</text>
+<text x="541.6" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">B4</text>
+<text x="578.3" y="302.2" text-anchor="middle" font-family="monospace" font-size="12" fill="#5b6478">C5</text>
+<polygon points="85.0,186.0 163.0,186.0 163.0,232.0 85.0,232.0" fill="#2f374a" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="177.0,186.0 255.0,186.0 255.0,232.0 177.0,232.0" fill="#2f374a" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="85.0,128.0 163.0,128.0 163.0,174.0 85.0,174.0" fill="#2f374a" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="177.0,128.0 255.0,128.0 255.0,174.0 177.0,174.0" fill="#2f374a" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<polygon points="131.0,70.0 209.0,70.0 209.0,116.0 131.0,116.0" fill="#2f374a" stroke="#0b0f19" stroke-width="1.5" opacity="0.96"/>
+<circle cx="323.8" cy="232.0" r="9" fill="#ffd166" opacity="0.95"/>
+<text x="336.8" y="236.0" font-family="monospace" font-size="12" fill="#e6e9f0">thumb</text>
+<circle cx="395.9" cy="226.0" r="9" fill="#ffd166" opacity="0.95"/>
+<text x="408.9" y="230.0" font-family="monospace" font-size="12" fill="#e6e9f0">index</text>
+<circle cx="469.2" cy="220.0" r="9" fill="#8ab4ff" opacity="0.95"/>
+<text x="482.2" y="224.0" font-family="monospace" font-size="12" fill="#e6e9f0">middle</text>
+<circle cx="546.0" cy="213.6" r="9" fill="#8ab4ff" opacity="0.95"/>
+<text x="559.0" y="217.6" font-family="monospace" font-size="12" fill="#e6e9f0">ring</text>
+<circle cx="576.2" cy="208.0" r="9" fill="#ffd166" opacity="0.95"/>
+<text x="589.2" y="212.0" font-family="monospace" font-size="12" fill="#e6e9f0">pinky</text>
+<text x="24" y="394" font-family="monospace" font-size="13" fill="#9aa4b8">three fingers pressed (amber, 9 mm into the key) · two hovering (blue, 25 mm in front)</text>
+<text x="24" y="414" font-family="monospace" font-size="13" fill="#9aa4b8">keys: 8 white (C4–C5) + 5 black · panel: 5 buttons · pitch increases to the right</text>
+</svg>

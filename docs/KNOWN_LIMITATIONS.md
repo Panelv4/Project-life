@@ -78,7 +78,10 @@ a property of the design or the platform, not a bug being hidden.
 13. **Nothing in the interaction layer has been measured on physical devices.** Press accuracy, the
     camera-to-press latency, the audio latency and the ergonomics of the keyboard placement are all
     *measurable* — the app measures them and shows them on the Scene tab — but no device produced a number
-    in this environment. See `FINAL_REPORT.md` §10.4 for the procedure and §10.5 for the pending list.
+    in this environment. See `FINAL_REPORT.md` §9.4 for the procedure and §9.5 for the pending list.
+    There is also no screenshot or screen recording, for the same reason: the only picture in the repository,
+    `docs/assets/scene-preview.svg`, is **synthetic** — a test projects the real scene geometry with a
+    scripted hand pose and labels the image "not a device screenshot" inside the file.
 14. **Pads are one-sided.** A plane reports the distance along its normal in front of it; anything more
     than 40 mm behind it is reported as "far away" rather than as a 100 mm-deep press. This is what stops a
     hand on the far side of a keyboard from pressing keys, at the cost of having no interaction with the

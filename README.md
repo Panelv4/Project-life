@@ -39,6 +39,9 @@ fingertip.
   that shows the hand, the scene, the live key state, tracking confidence and measured latencies.
 * Full Compose UI usable on phone and tablet.
 
+The scene geometry is drawn — synthetically, from the shipped coordinates, not from a device — in
+[docs/assets/scene-preview.svg](docs/assets/scene-preview.svg).
+
 See [docs/INTERACTION.md](docs/INTERACTION.md) for the interaction layer and
 [docs/RELEASE_NOTES_v0.4.0.md](docs/RELEASE_NOTES_v0.4.0.md) for what this milestone added.
 

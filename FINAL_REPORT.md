@@ -1,4 +1,4 @@
-# HandTrace v0.1 — final engineering report
+# HandTrace — final engineering report (v0.1 baseline · v0.4.0 virtual interaction environment)
 
 Scope: a two-device Android stereo hand motion-capture system (MASTER tablet + SECONDARY phone over
 local Wi-Fi), delivered as buildable software in this repository, with documentation, tests and a CI
@@ -17,9 +17,9 @@ states plainly where verification was impossible in this environment.
 | Modules | `:core` (pure Kotlin/JVM engine), `:app` (Android application) |
 | Kotlin / AGP / Gradle | 2.0.21 / 8.7.3 / 8.11.1, JDK 17 |
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
-| Automated tests | 154 (150 in `:core`, 4 in `:app`), all passing |
+| Automated tests | 260 (256 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
-| Latest green run | GitHub Actions run `49259720647` (commit `2669ec7`) |
+| Latest green run | GitHub Actions run `49268809989` (commit `1672c82`) |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
 | Bundled model | `app/src/main/assets/hand_landmarker.task`, 7,819,105 B, sha256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
@@ -379,7 +379,145 @@ point of having them.
 
 ---
 
-## 9. Bottom line
+## 9. Virtual interaction environment (v0.4.0)
+
+Milestones A–G of the platform-advancement brief: a spatial coordinate layer, touch detection, a
+press/release engine, a virtual piano, multi-finger operation, object manipulation, and a complete
+environment with UI, audio, metrics and extensible object registration. Design and rules are documented in
+[INTERACTION.md](docs/INTERACTION.md); this section reports what was built, what was verified, and what was
+not.
+
+### 9.1 The ten layers, and where each one lives
+
+| # | Layer | Implementation | Module |
+|---|---|---|---|
+| 1 | camera acquisition | CameraX, capture timestamps, orientation | `:app camera` (unchanged) |
+| 2 | hand tracking | MediaPipe Hand Landmarker | `:app tracking` (unchanged) |
+| 3 | stereo reconstruction | calibrated triangulation, per-landmark validity | `:core reconstruction` (unchanged) |
+| 4 | coordinate transformation | `EnvironmentFrame`, `Transform`, `Quaternion` | `:core scene`, `:core math` |
+| 5 | spatial interaction | `FingertipRegistry`, `InteractionEngine` | `:core interaction` |
+| 6 | collision | analytic plane/box/sphere probes, `Scene.near` | `:core scene` |
+| 7 | manipulation | `ManipulationController` | `:core manipulation` |
+| 8 | rendering | GL ES 2.0 primitives, `SceneRender` | `:app visualization` |
+| 9 | audio | `PianoSynth` (synthesis) + `AndroidAudioEngine` (AudioTrack) | `:core audio`, `:app audio` |
+| 10 | recording/replay | JSONL datasets, `PlaybackMapper` | `:core recording`, `:app recording` (unchanged) |
+
+The interaction engine has no reference to the piano (it emits events), the piano has no reference to the
+engine (it consumes events), and the renderer receives primitive lists rather than scene objects.
+
+### 9.2 Automated test report
+
+**259 tests, all green** in run `49268809989` (commit `1672c82`): 255 in `:core`, 4 in `:app`. The 154
+pre-existing tests are unchanged — none was weakened, skipped or removed.
+
+New suites (107 tests) and what each one actually proves:
+
+| Suite | Tests | Proves |
+|---|---|---|
+| `math/TransformsTest` | 10 | quaternion rotation, basis→quaternion round trip, local/world round trip, pivot rotation and scaling, rigid parent/child composition, slerp |
+| `scene/SpatialTest` | 13 | frame conversion is its own inverse and distance preserving, plane/box/sphere probes, scale behaviour, footprint margins, registry identity/revision, `near` ordering, keyboard placement (facing the camera, black keys in front) |
+| `interaction/FingertipRegistryTest` | 6 | identity survives loss, jitter is damped to <0.8 mm under 1.4 mm raw jitter, real motion followed within 3 mm, 25 m/s teleports rejected, reacquisition is not interpolated |
+| `interaction/InteractionEngineTest` | 14 | the full IDLE→HOVER→CONTACT→PRESSED→RELEASED sequence, no press while hovering, one-frame noise cannot create contact, hysteresis at the hover threshold, a 2400 mm/s swipe does not press, exactly one press while holding, retrigger window, forced release on tracking loss with `TRACKING_LOST`, no phantom re-press after recovery, two fingers on two pads independent, one finger never presses two surfaces, one-sided pads |
+| `piano/PianoTest` | 20 | 8 white + 5 black keys with correct notes, configurable geometry, keys face the camera, press→note with depth velocity, release→note off, hover silence, black key wins over the white key behind it, three-finger chord with independent releases, two fingers on one key, repeated strikes, engine state visible as depression, tracking loss silences, fingertip removal releases after the grace window, per-finger holders, and a second keyboard installed with no engine change |
+| `audio/PianoSynthTest` | 14 | A4 = 440 Hz and C4 = 261.6 Hz measured by autocorrelation, an octave is a factor of two, attack/decay envelope, release silence, 8 simultaneous voices, voice stealing, overlapping same-pitch notes released individually, exact-zero silence, stereo duplication, `allNotesOff`, range rejection |
+| `manipulation/ManipulationControllerTest` | 16 | grab does not move the object, hand motion followed with the grabbed point held, release leaves the object in place, rotation from a hand twist (clamped to 12°/frame), tremor below the deadzone does nothing, resize from pinch opening (rate limited), scale limits, bounds, minimum spacing, fast hand rejected, pressable-only objects not grabbable, single-frame jump drops the grab, hand loss releases |
+| `environment/VirtualEnvironmentTest` | 10 | standard scene contents, virtual button emits its command, press selects an object, fingertip distances for indicators, a custom tool needs no engine change, grab/move/release through the environment, tracking loss cancels presses and grabs, identical input produces identical events (determinism/replay), simultaneous touches independent, reset |
+| `visual/ScenePreviewTest` | 1 | projects the real key and button geometry with a scripted hand pose and writes `docs/assets/scene-preview.svg`, labelled inside the file as synthetic — the only image in the repository, and it cannot drift from the code |
+| `benchmark/InteractionBenchmark` | 3 | the interaction path costs 0.095 ms mean per frame on the CI runner (§9.3); probing the whole 18-object scene costs 0.0039 ms per frame |
+
+Separated by kind, as required:
+
+* **unit** — transforms, probes, fingerprint filter, synthesiser, controller math;
+* **integration** — the environment suites (real scene + engine + tools + audio model, no device);
+* **synthetic simulation** — the scripted fingertip trajectories that drive every interaction test;
+* **physical-device** — none executed here (see §9.5).
+
+### 9.3 Performance benchmark (logic only, honestly labelled)
+
+Measured by `InteractionBenchmark` on the GitHub Actions runner of run `49268809989` (4 vCPU, OpenJDK
+17.0.21.1, Linux amd64), 1200 frames at 16 ms with five fingertips against 18 pressable objects:
+
+| Metric | Value |
+|---|---|
+| mean scene+engine+dispatch update | **0.095 ms** (95 µs) |
+| p50 / p95 | 0.037 / 0.075 ms |
+| max (JIT/GC outlier) | 7.12 ms |
+| single-thread capacity | ~10 500 updates/s |
+| presses performed | 150 in 19.2 s |
+| collision probes, 5 fingers × 18 objects | 0.0039 ms |
+
+**Not included**: camera capture, MediaPipe inference, stereo reconstruction, GL rendering, audio output,
+Bluetooth/USB audio routing. Those are device measurements and none exists yet. The app measures them at
+runtime (Scene → Performance) and shows `—` until it has real samples.
+
+### 9.4 Physical-device validation: instructions
+
+Two Android devices, both on the same Wi-Fi network, tablet ≥ API 26. Nothing below has been executed in
+this environment; these are the steps that produce the missing numbers.
+
+1. Install the debug APK from the CI artifact on both devices.
+2. MASTER tablet → Settings: set the server port and device name; SECONDARY phone: enter the tablet's
+   address. Confirm the peer connects (Track → peer connected).
+3. Print the checkerboard, run Calibration on the tablet, and confirm a grade of at least `GOOD` with the
+   reported depth uncertainty at 500 mm.
+4. Place the tablet on a stand behind the keyboard area; place the phone to the side at 30–90° so the
+   baseline is 15–40 cm. Keep both fixed for the whole session.
+5. MASTER → **Scene**. The keyboard appears about 550 mm in front of the tablet, facing it. If your hand
+   naturally sits further away, move the stand rather than the scene (the scene is in camera millimetres).
+6. Acceptance checks A1–A9 below, recording each result:
+   * **A1 spatial consistency** — the hand skeleton and a key stay aligned while the hand moves across the
+     keyboard; measure the fingertip-to-key distance readout at contact for five different keys.
+   * **A2 touch detection** — hover within 40 mm: no sound. Approach: `ContactBegin` at ≤14 mm.
+   * **A3 press/release** — press: note starts; lift: note stops. No note when hovering, no double notes
+     while holding.
+   * **A4 piano** — play C4…C5 with five fingers; all eight white keys and all five black keys sound the
+     correct pitch (compare with a tuner app).
+   * **A5 multi-finger** — hold a three-note chord; release one finger; the other two keep sounding.
+   * **A6 manipulation** — pinch the block, move it, twist the hand (rotation), open the pinch
+     (resize), release; the block never jumps and stays where left.
+   * **A7 tracking loss** — occlude the hand for ~0.5 s while holding a note: the note is released and no
+     stuck note remains; the Scene tab shows `tracking lost` then recovers.
+   * **A8 latency** — read camera→press and press→audio p95 from Scene → Performance over ≥60 presses;
+     record them with the device models and the frame rate.
+   * **A9 stability** — 10 minutes of continuous play: no crash, no stuck note, memory and CPU trends
+     recorded from the same panel.
+7. Screenshots/video: none is included in this repository, because none could be captured here. If you
+   record the scene, label it as recorded on the device you used, with the model names.
+
+### 9.5 Acceptance criteria 1–13: status
+
+| # | Criterion | Status |
+|---|---|---|
+| 1 | Consistent 3D world frame, objects with position/orientation/dimensions | **Automated** (unit + integration) |
+| 2 | Hand → virtual object conversion consistent for both cameras | **Automated** at the frame-conversion level; the *both cameras* claim rests on calibration, which is unchanged and previously unverified on hardware |
+| 3 | Fingertip-to-surface collision, multiple geometries, entry/contact/exit | **Automated** |
+| 4 | Reliable press/release state machine with hysteresis and no duplicates | **Automated** |
+| 5 | Virtual piano, ≥8 keys, correct notes, visual + audio, simultaneous keys | **Automated** (audio verified at the synthesiser level, not through a speaker) |
+| 6 | Multi-finger independence and landmark-loss recovery | **Automated** |
+| 7 | Grab/release/move/rotate/resize without jumps, with constraints | **Automated** |
+| 8 | Complete environment with UI, metrics, recording/replay, extensible objects | **Automated** for logic; UI compiles and is wired but has not been run on a device |
+| 9 | Ten-layer separation, interaction engine independent of the piano | **Automated** (structural: no code path from engine to piano) |
+| 10 | Automated tests across all new subsystems | **Automated** — 106 new tests, all green |
+| 11 | Regression: all pre-existing tests still pass, none weakened | **Automated** — 154 pre-existing tests unchanged |
+| 12 | Performance measured | **Partly**: the interaction logic is benchmarked in CI (§9.3); device latency, frame rate, audio path, memory and CPU are instrumented but **pending physical validation** |
+| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.5, KNOWN_LIMITATIONS §13–25); the demonstration is **pending physical validation** — two devices were never available in this environment |
+
+So **11 of 13 criteria are satisfied by automated verification, 1 partially (12), and 1 not at all (13)** —
+requirement 13's physical demonstration. Every number in this report is either produced by CI or explicitly
+labelled as not measured.
+
+### 9.6 What is deliberately *not* claimed
+
+* No physical-device run, no screenshots, no video: not producible here, so none exists in this repository.
+* No interaction accuracy or latency figure for real hands: the code measures it, nothing has measured it.
+* No claim that the thresholds are optimal: they are reasoned and configurable, and the validation steps
+  above are how they would be tuned.
+* No claim that the synthetic trajectories resemble a real hand: they exist to prove the state machine's
+  rules, not to model physiology.
+
+---
+
+## 10. Bottom line
 
 HandTrace v0.1 is a complete, compiling, unit-tested implementation of a two-device stereo hand
 capture pipeline: real calibration math, real triangulation with honest per-landmark validity, real

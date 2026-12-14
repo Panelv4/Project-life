@@ -50,3 +50,46 @@ Everything here is measured on the device that runs it. Nothing is estimated fro
 * No FPS or latency figure in the repository is a measurement of real hardware: CI runners have no
   camera. The final report labels device-dependent performance as unverified.
 * The app never extrapolates throughput from resolution or model size.
+
+## Interaction path (v0.4.0)
+
+The virtual environment adds a second measured path, and it is measured the same way: on the machine
+that runs it.
+
+| Metric | Source | Shown in |
+| --- | --- | --- |
+| scene update time (collision + state machines + tool dispatch) | `SystemClock.elapsedRealtimeNanos()` around `VirtualEnvironment.update`, rolling mean and p95 | Scene → Performance |
+| camera → press latency | primary capture timestamp on the common timeline → timestamp of the `Press` event | Scene → Performance |
+| press → audio buffer | enqueue time in the note call → the moment the audio thread writes the first buffer containing it | Scene → Performance |
+| audio buffer duration | `AudioTrack` buffer size ÷ sample rate (the platform floor on output latency) | Scene → Performance |
+| render rate | frames actually drawn by the GL surface over a 1 s window | Scene → Performance |
+| process memory | JVM heap in use | Scene → Performance |
+| process CPU | `/proc/self/stat` user+system ticks over the sample interval | Scene → Performance |
+
+A metric that has no samples shows `—`/“measuring…”, never a zero or a guess. `NaN` means "not measured
+yet", and the code never substitutes a made-up default.
+
+### Benchmark harness (logic only)
+
+`core/src/test/.../benchmark/InteractionBenchmark.kt` drives the standard environment with a scripted
+five-finger pattern (1200 frames at 16 ms after a 200-frame warm-up) and reports the distribution of the
+per-frame update time plus the raw cost of probing every object. It runs in CI on every build; the numbers
+below are from run `49268809989` (commit `1672c82`), printed by the harness itself:
+
+```
+jvm        : OpenJDK 64-Bit Server VM 17.0.21.1
+os         : Linux amd64
+cpus       : 4
+objects    : 18 (18 pressable)
+frames     : 1200 at 16 ms, 5 fingertips
+mean update: 0.095 ms  (95 us)
+p50 / p95  : 0.037 / 0.075 ms
+max update : 7.120 ms (includes JIT/GC outliers)
+capacity   : 10497 updates/s on one thread (logic only)
+presses    : 150 in 19.2 s
+scene probe: 0.0039 ms for 5 fingers x 18 objects
+```
+
+What this does **not** include: camera capture, MediaPipe inference, stereo reconstruction, GL rendering
+and audio output. It is the cost of the layer this release added, on a shared CI runner, and nothing more.
+Device latencies come from the app's own instrumentation on a real rig and are still pending.
