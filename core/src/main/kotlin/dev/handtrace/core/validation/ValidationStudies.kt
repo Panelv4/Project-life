@@ -375,10 +375,10 @@ object ValidationStudies {
     )
 
     data class SyncReport(val bins: List<SeparationBin>, val frames: Int) {
-        fun summary(): String = if (bins.isEmpty()) {
+        fun summary(): String = if (bins.none { it.frames > 0 }) {
             "G. synchronisation: no frames"
         } else {
-            "G. synchronisation: " + bins.joinToString("; ") {
+            "G. synchronisation: " + bins.filter { it.frames > 0 }.joinToString("; ") {
                 "%.0f-%.0f ms: %d frames, %.0f%% reliable, %.2f px mean residual".format(
                     it.lowerMs, it.upperMs, it.frames, it.reliableFraction * 100, it.meanReprojectionPx,
                 )

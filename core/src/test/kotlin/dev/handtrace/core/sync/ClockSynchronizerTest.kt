@@ -107,11 +107,13 @@ class ClockSynchronizerTest {
     fun negativeRoundTripSamplesAreRejected() {
         val sync = ClockSynchronizer()
         // Server reply time earlier than receive time implies a corrupt exchange.
-        // The server "replied" before it received the request.
-        val corrupt = ClockSample(t0ClientNs = 100, t1ServerNs = 500, t2ServerNs = 100, t3ClientNs = 200)
-        assertTrue(!sync.addSample(corrupt))
-        // The reply took longer than the whole exchange window, so the round trip is negative.
-        val impossible = ClockSample(t0ClientNs = 1_000, t1ServerNs = 900, t2ServerNs = 5_000, t3ClientNs = 1_100)
+        // An exchange whose server reply precedes its receive time cannot even be represented.
+        val corruption = runCatching {
+            ClockSample(t0ClientNs = 100, t1ServerNs = 500, t2ServerNs = 100, t3ClientNs = 200)
+        }
+        assertTrue("corrupt exchange was accepted", corruption.isFailure)
+        // A round trip shorter than the server's own processing delay is physically impossible.
+        val impossible = ClockSample(t0ClientNs = 0, t1ServerNs = 0, t2ServerNs = 10_000, t3ClientNs = 1_000)
         assertTrue(impossible.roundTripNs < 0)
         assertTrue(!sync.addSample(impossible))
         assertNull(sync.estimate(nowClientNs = 1_000))
