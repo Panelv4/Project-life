@@ -488,8 +488,10 @@ this environment; these are the steps that produce the missing numbers.
      record them with the device models and the frame rate.
    * **A9 stability** — 10 minutes of continuous play: no crash, no stuck note, memory and CPU trends
      recorded from the same panel.
-7. Screenshots/video: none is included in this repository, because none could be captured here. If you
-   record the scene, label it as recorded on the device you used, with the model names.
+7. Screenshots/video: no device screenshot or recording exists in this repository, because none could be
+   captured here. The one image that is included, `docs/assets/scene-preview.svg`, is a *synthetic*
+   projection of the shipped geometry and says so inside the file. If you record the scene, label it as
+   recorded on the device you used, with the model names.
 
 ### 9.5 Acceptance criteria 1–13: status
 
@@ -504,10 +506,10 @@ this environment; these are the steps that produce the missing numbers.
 | 7 | Grab/release/move/rotate/resize without jumps, with constraints | **Automated** |
 | 8 | Complete environment with UI, metrics, recording/replay, extensible objects | **Automated** for logic; UI compiles and is wired but has not been run on a device |
 | 9 | Ten-layer separation, interaction engine independent of the piano | **Automated** (structural: no code path from engine to piano) |
-| 10 | Automated tests across all new subsystems | **Automated** — 106 new tests, all green |
+| 10 | Automated tests across all new subsystems | **Automated** — 107 new tests, all green |
 | 11 | Regression: all pre-existing tests still pass, none weakened | **Automated** — 154 pre-existing tests unchanged |
 | 12 | Performance measured | **Partly**: the interaction logic is benchmarked in CI (§9.3); device latency, frame rate, audio path, memory and CPU are instrumented but **pending physical validation** |
-| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.5, KNOWN_LIMITATIONS §13–25); the demonstration is **pending physical validation** — two devices were never available in this environment |
+| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.6, KNOWN_LIMITATIONS §13–25); the demonstration is **pending physical validation** — two devices were never available in this environment |
 
 So **11 of 13 criteria are satisfied by automated verification, 1 partially (12), and 1 not at all (13)** —
 requirement 13's physical demonstration. Every number in this report is either produced by CI or explicitly
@@ -515,7 +517,9 @@ labelled as not measured.
 
 ### 9.6 What is deliberately *not* claimed
 
-* No physical-device run, no screenshots, no video: not producible here, so none exists in this repository.
+* No physical-device run, no device screenshot, no video: not producible here, so none exists. The single
+  image in the repository (`docs/assets/scene-preview.svg`) is a synthetic projection, labelled as such
+  inside the file.
 * No interaction accuracy or latency figure for real hands: the code measures it, nothing has measured it.
 * No claim that the thresholds are optimal: they are reasoned and configurable, and the validation steps
   above are how they would be tuned.
@@ -530,6 +534,14 @@ HandTrace v0.1 is a complete, compiling, unit-tested implementation of a two-dev
 capture pipeline: real calibration math, real triangulation with honest per-landmark validity, real
 clock synchronisation, a real recording/export format, a real UI for every screen in the brief, and a
 CI pipeline that builds and verifies the APK.
+
+v0.4.0 adds the layer that turns that measurement pipeline into something you can touch: a metric scene
+frame, analytic collision, a hysteresis-and-dwell press engine that survives occlusion, a piano that
+sounds, one-object-per-fingertip manipulation, and an environment that assembles all ten layers into a
+single screen — 107 new tests and 260 in total, every one green in CI, with the new logic measured at
+under 0.2 ms per frame. What it still does not have is a single device measurement: every latency, fps
+and audio figure in the app is instrumented and waiting for two phones, and §9.4 is the checklist that
+would fill them in.
 
 What it is **not** is hardware-validated. No camera ever produced a frame in this environment, so no
 accuracy, latency or calibration-quality figure in this repository is a physical measurement, and the
