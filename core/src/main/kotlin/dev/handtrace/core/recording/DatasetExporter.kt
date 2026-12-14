@@ -34,6 +34,28 @@ object DatasetExporter {
         json.decodeFromString(SessionDataset.serializer(), text)
     }.getOrNull()
 
+    /** Compact single-line JSON for one frame — used by the append-only session log. */
+    fun frameToJsonLine(frame: FrameRecord): String =
+        compactJson.encodeToString(FrameRecord.serializer(), frame)
+
+    fun frameFromJsonLine(line: String): FrameRecord? = runCatching {
+        compactJson.decodeFromString(FrameRecord.serializer(), line)
+    }.getOrNull()
+
+    fun metadataToJson(metadata: SessionMetadata): String =
+        json.encodeToString(SessionMetadata.serializer(), metadata)
+
+    fun metadataFromJson(text: String): SessionMetadata? = runCatching {
+        json.decodeFromString(SessionMetadata.serializer(), text)
+    }.getOrNull()
+
+    private val compactJson: Json = Json {
+        encodeDefaults = true
+        explicitNulls = false
+        ignoreUnknownKeys = true
+        allowSpecialFloatingPointValues = false
+    }
+
     fun framesCsv(dataset: SessionDataset): String {
         val sb = StringBuilder()
         sb.append(
