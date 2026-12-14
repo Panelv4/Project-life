@@ -110,6 +110,38 @@ class StereoReconstructor(
             )
         }
 
+        val anyPrimary = primary.observation.landmarks.isNotEmpty()
+        val anySecondary = secondary.observation.landmarks.isNotEmpty()
+        if (!anyPrimary || !anySecondary) {
+            // A camera that detected nothing at all lost tracking. Saying "occluded" per landmark
+            // would be a fabricated explanation; the honest statement is that nothing was observed.
+            val blind = if (!anyPrimary) "primary" else "secondary"
+            notes.add("no detections at all from the $blind camera in this frame")
+            val landmarks = (0 until HandLandmarks.COUNT).map { index ->
+                StereoLandmark(
+                    index = index,
+                    state = LandmarkValidity.TEMPORARILY_MISSING,
+                    point = null,
+                    confidence = 0.0,
+                    confidencePrimary = primary.observation.landmark(index)?.confidence ?: Double.NaN,
+                    confidenceSecondary = secondary.observation.landmark(index)?.confidence ?: Double.NaN,
+                    note = "no observation from the $blind camera",
+                )
+            }
+            return HandReconstruction(
+                primaryTimelineNs = primary.commonTimelineNs,
+                secondaryTimelineNs = secondary.commonTimelineNs,
+                separationNs = pair.separationNs,
+                syncUncertaintyNs = pair.combinedUncertaintyNs,
+                reliability = pair.reliability,
+                primary = primary,
+                secondary = secondary,
+                landmarks = landmarks,
+                handFrame = null,
+                notes = notes,
+            )
+        }
+
         val landmarks = (0 until HandLandmarks.COUNT).map { index ->
             reconstructLandmark(index, primary, secondary, pair.reliability)
         }

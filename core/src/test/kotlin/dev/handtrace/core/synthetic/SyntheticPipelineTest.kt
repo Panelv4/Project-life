@@ -106,7 +106,12 @@ class SyntheticPipelineTest {
             assertTrue("separation ${paired.separationNs}", paired.separationNs < 10 * ms)
 
             val reconstruction = reconstructor.reconstruct(paired)
-            assertTrue("frame $i had only ${reconstruction.validCount} valid landmarks", reconstruction.validCount >= 18)
+            assertTrue(
+                "frame $i had only ${reconstruction.validCount} valid landmarks: " +
+                    reconstruction.landmarks.filter { !it.isMetric }
+                        .joinToString { "#${it.index} ${it.state} (${it.note})" },
+                reconstruction.validCount >= 18,
+            )
 
             for ((index, truth) in hand) {
                 val measured = reconstruction.point(index) ?: continue
