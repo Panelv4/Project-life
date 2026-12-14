@@ -3,11 +3,14 @@ package dev.handtrace.app.core
 import android.content.Context
 import androidx.camera.core.CameraSelector
 import dev.handtrace.core.calibration.CheckerboardTarget
+import dev.handtrace.core.geometry.CameraIntrinsics
+import dev.handtrace.core.geometry.CameraModel
 import dev.handtrace.core.filter.FilterMode
 import dev.handtrace.core.filter.FilterSettings
 import dev.handtrace.core.filter.OneEuroConfig
 import dev.handtrace.core.geometry.TriangulationThresholds
 import dev.handtrace.core.matching.PairingPolicy
+import dev.handtrace.core.reconstruction.MonocularPolicy
 import dev.handtrace.core.reconstruction.ReconstructionPolicy
 import dev.handtrace.app.camera.CameraConfiguration
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +62,18 @@ class AppSettings(context: Context) {
         val oneEuroBeta: Double = 0.05,
         val oneEuroDerivativeCutoff: Double = 1.0,
         val exponentialTimeConstantSec: Double = 0.05,
+        /**
+         * Single-device mode: one tablet, no second phone, no stereo calibration. Depth comes from a
+         * hand-size prior, so every coordinate this mode produces is an estimate (see
+         * `docs/INTERACTION.md` §11).
+         */
+        val singleDeviceMode: Boolean = false,
+        /** Palm width the monocular balance assumes, millimetres (index MCP to pinky MCP). */
+        val monocularPalmWidthMm: Double = 85.0,
+        /** Palm length the monocular balance assumes, millimetres (wrist to middle MCP). */
+        val monocularPalmLengthMm: Double = 95.0,
+        /** Horizontal field of view assumed when no calibration provides intrinsics. */
+        val approximateHorizontalFovDeg: Double = 65.0,
         val showMonocularReference: Boolean = false,
         /** Draw the reconstructed skeleton in the 3D view. */
         val showLandmarks: Boolean = true,
@@ -103,6 +118,31 @@ class AppSettings(context: Context) {
             requireHandednessMatch = requireHandednessMatch,
         )
 
+        fun monocularPolicy(): MonocularPolicy = MonocularPolicy(
+            palmWidthMm = monocularPalmWidthMm,
+            palmLengthMm = monocularPalmLengthMm,
+        )
+
+        /**
+         * Pinhole intrinsics for the monocular path when no calibration exists on this device.
+         *
+         * Guessing a field of view is a real approximation and it is labelled as one everywhere it is used:
+         * it is only ever fed to a reconstruction that is already labelled MONOCULAR.
+         */
+        fun approximateCameraModel(imageWidth: Int, imageHeight: Int): CameraModel {
+            val fx = imageWidth / (2.0 * kotlin.math.tan(Math.toRadians(approximateHorizontalFovDeg) / 2.0))
+            return CameraModel(
+                CameraIntrinsics(
+                    fx = fx,
+                    fy = fx,
+                    cx = imageWidth / 2.0,
+                    cy = imageHeight / 2.0,
+                    imageWidth = imageWidth,
+                    imageHeight = imageHeight,
+                ),
+            )
+        }
+
         fun filterSettings(): FilterSettings = FilterSettings(
             mode = filterMode,
             oneEuro = OneEuroConfig(
@@ -141,6 +181,10 @@ class AppSettings(context: Context) {
             oneEuroBeta = prefs.getFloat("oneEuroBeta", defaults.oneEuroBeta.toFloat()).toDouble(),
             oneEuroDerivativeCutoff = prefs.getFloat("oneEuroDerivativeCutoff", defaults.oneEuroDerivativeCutoff.toFloat()).toDouble(),
             exponentialTimeConstantSec = prefs.getFloat("exponentialTimeConstantSec", defaults.exponentialTimeConstantSec.toFloat()).toDouble(),
+            singleDeviceMode = prefs.getBoolean("singleDeviceMode", defaults.singleDeviceMode),
+            monocularPalmWidthMm = prefs.getFloat("monocularPalmWidthMm", defaults.monocularPalmWidthMm.toFloat()).toDouble(),
+            monocularPalmLengthMm = prefs.getFloat("monocularPalmLengthMm", defaults.monocularPalmLengthMm.toFloat()).toDouble(),
+            approximateHorizontalFovDeg = prefs.getFloat("approximateHorizontalFovDeg", defaults.approximateHorizontalFovDeg.toFloat()).toDouble(),
             showMonocularReference = prefs.getBoolean("showMonocularReference", defaults.showMonocularReference),
             showLandmarks = prefs.getBoolean("showLandmarks", defaults.showLandmarks),
             showSceneAxes = prefs.getBoolean("showSceneAxes", defaults.showSceneAxes),
@@ -175,6 +219,10 @@ class AppSettings(context: Context) {
             putFloat("oneEuroBeta", settings.oneEuroBeta.toFloat())
             putFloat("oneEuroDerivativeCutoff", settings.oneEuroDerivativeCutoff.toFloat())
             putFloat("exponentialTimeConstantSec", settings.exponentialTimeConstantSec.toFloat())
+            putBoolean("singleDeviceMode", settings.singleDeviceMode)
+            putFloat("monocularPalmWidthMm", settings.monocularPalmWidthMm.toFloat())
+            putFloat("monocularPalmLengthMm", settings.monocularPalmLengthMm.toFloat())
+            putFloat("approximateHorizontalFovDeg", settings.approximateHorizontalFovDeg.toFloat())
             putBoolean("showMonocularReference", settings.showMonocularReference)
             putBoolean("showLandmarks", settings.showLandmarks)
             putBoolean("showSceneAxes", settings.showSceneAxes)

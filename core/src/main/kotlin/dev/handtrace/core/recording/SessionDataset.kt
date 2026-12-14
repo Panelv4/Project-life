@@ -211,6 +211,13 @@ data class FrameRecord(
     val validLandmarkCount: Int = 0,
     val notes: List<String> = emptyList(),
     val performance: PerformanceRecord? = null,
+    /**
+     * "STEREO" or "MONOCULAR". A monocular frame's millimetre coordinates come from a hand-size prior,
+     * not from triangulation, so a dataset can never be read as if every frame were a measurement.
+     */
+    val reconstructionMode: String = "STEREO",
+    /** Palm-plane distance the monocular prior settled on, millimetres. Null for stereo frames. */
+    val estimatedScaleMm: Double? = null,
 )
 
 /** A complete recorded session: metadata + frames. This is the canonical export payload. */
@@ -275,6 +282,8 @@ object DatasetMapper {
             separationNs = reconstruction.separationNs,
             syncUncertaintyNs = reconstruction.syncUncertaintyNs,
             reliability = reconstruction.reliability.name,
+            reconstructionMode = reconstruction.mode.name,
+            estimatedScaleMm = reconstruction.estimatedScaleMm.takeIf { v -> v.isFinite() },
             primary = reconstruction.primary?.let { observationRecord(it.observation, it.commonTimelineNs) },
             secondary = reconstruction.secondary?.let { observationRecord(it.observation, it.commonTimelineNs) },
             landmarks = reconstruction.landmarks.map { l ->

@@ -105,3 +105,19 @@ interaction accuracy or latency has been measured on physical devices yet.
   valid.
 * Settings gain three persisted display toggles (`showLandmarks`, `showSceneAxes`, `showConfidence`).
 * The MASTER screen now opens on the new **Scene** tab; the previous 3D view is unchanged under **3D**.
+
+## Single-device mode
+
+The environment no longer needs two devices. With *Single-device mode* on, one tablet runs the camera,
+the tracker, the interaction engine, the scene and the audio by itself — no second phone, no network, no
+stereo calibration.
+
+- `MonocularReconstructor` recovers scale from the palm span (85 mm wide / 95 mm long priors, smaller of
+  the two estimates, exponentially smoothed, re-acquired after a gap or a jump).
+- Every frame it produces is labelled `MONOCULAR`, reports `NOT_PAIRED`, carries no per-landmark
+  re-projection residual, and records `reconstructionMode` + `estimatedScaleMm` in the dataset.
+- Intrinsics come from a calibration on the tablet when one exists, otherwise from an assumed 65°
+  horizontal field of view — and the Scene tab says which.
+- The honest cost: absolute hand distance can be wrong by several centimetres, and a palm rotated about
+  both axes inflates it further. A press is a relative motion and survives that; a centimetre-perfect
+  world position does not. See `INTERACTION.md` §11 and `KNOWN_LIMITATIONS` §26–29.

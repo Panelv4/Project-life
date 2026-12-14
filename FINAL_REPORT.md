@@ -509,13 +509,32 @@ this environment; these are the steps that produce the missing numbers.
 | 10 | Automated tests across all new subsystems | **Automated** — 107 new tests, all green |
 | 11 | Regression: all pre-existing tests still pass, none weakened | **Automated** — 154 pre-existing tests unchanged |
 | 12 | Performance measured | **Partly**: the interaction logic is benchmarked in CI (§9.3); device latency, frame rate, audio path, memory and CPU are instrumented but **pending physical validation** |
-| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.6, KNOWN_LIMITATIONS §13–25); the demonstration is **pending physical validation** — two devices were never available in this environment |
+| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.7, KNOWN_LIMITATIONS §13–29); the demonstration is **pending physical validation** — two devices were never available in this environment |
 
 So **11 of 13 criteria are satisfied by automated verification, 1 partially (12), and 1 not at all (13)** —
 requirement 13's physical demonstration. Every number in this report is either produced by CI or explicitly
 labelled as not measured.
 
-### 9.6 What is deliberately *not* claimed
+### 9.6 Single-device mode (monocular), added after the first review
+
+The environment originally needed two devices. It now also runs on one tablet, with no second phone, no
+network and no stereo calibration:
+
+| piece | where | what it does |
+|---|---|---|
+| `MonocularReconstructor` | `:core reconstruction` | scale from the palm span (85 mm / 95 mm priors, smaller estimate wins, smoothed, re-acquired) |
+| `ReconstructionMode` | `:core model` | `STEREO` or `MONOCULAR`, carried on every reconstruction |
+| `ReconstructionPipeline.submitMonocular` | `:app` | same filter/kinematics/motion stages, no pairing, no clock model |
+| `AppSettings.singleDeviceMode` | `:app` | the switch, plus the palm priors and the fallback field of view |
+| `FrameRecord.reconstructionMode` | `:core recording` | the dataset cannot be read as if these were measurements |
+
+What it does not do: make monocular coordinates measurements. A single camera cannot see depth, so the
+palm prior supplies a *scale*, and the mode is labelled everywhere it appears — reconstruction, reliability,
+dataset, Scene tab. Unlike the rest of this section, part of this is verified: `MonocularReconstructionTest`
+asserts the recovered depth for a facing hand (within 1 mm of a synthetic 500 mm), the linear scaling under
+a wrong prior, the one-axis rotation case that the estimator survives, and the two-axis case it does not.
+
+### 9.7 What is deliberately *not* claimed
 
 * No physical-device run, no device screenshot, no video: not producible here, so none exists. The single
   image in the repository (`docs/assets/scene-preview.svg`) is a synthetic projection, labelled as such

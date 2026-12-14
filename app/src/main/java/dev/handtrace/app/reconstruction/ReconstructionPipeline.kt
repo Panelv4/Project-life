@@ -11,10 +11,13 @@ import dev.handtrace.core.kinematics.MotionAnalyzer
 import dev.handtrace.core.matching.PairOutcome
 import dev.handtrace.core.matching.PairingPolicy
 import dev.handtrace.core.matching.StereoPairer
+import dev.handtrace.core.geometry.CameraModel
 import dev.handtrace.core.model.CorrectedObservation
 import dev.handtrace.core.model.HandObservation
 import dev.handtrace.core.model.HandReconstruction
 import dev.handtrace.core.model.JointAngle
+import dev.handtrace.core.reconstruction.MonocularPolicy
+import dev.handtrace.core.reconstruction.MonocularReconstructor
 import dev.handtrace.core.reconstruction.ReconstructionPolicy
 import dev.handtrace.core.reconstruction.StereoReconstructor
 import dev.handtrace.core.sync.ClockModel
@@ -44,12 +47,25 @@ class ReconstructionPipeline(private val primaryDeviceId: String) {
         val joints: List<JointAngle>,
         val motion: FrameMotion,
         val primary: CorrectedObservation,
-        val secondary: CorrectedObservation,
+        /** Null in single-device (monocular) mode: there is no second view to correct onto a timeline. */
+        val secondary: CorrectedObservation?,
         val pairReasons: List<String>,
         val reconstructionMs: Double,
     )
 
     private val timeline = CommonTimeline()
+    private val monocular = MonocularReconstructor()
+
+    /**
+     * Single-device mode: one camera, no pairing, no clock model. Off by default so the stereo path keeps
+     * its old behaviour and its old guarantees.
+     */
+    var monocularEnabled: Boolean = false
+        private set
+
+    /** Camera intrinsics used by the monocular path; null when neither calibration nor a fallback exists. */
+    var monocularCamera: CameraModel? = null
+        private set
     private var geometry: StereoGeometry? = null
     private var reconstructor: StereoReconstructor? = null
     private var pairer = StereoPairer(PairingPolicy())
@@ -93,6 +109,21 @@ class ReconstructionPipeline(private val primaryDeviceId: String) {
         pairedCount = 0
     }
 
+    /**
+     * Turns the monocular path on or off. [camera] supplies the intrinsics: without them a pixel cannot be
+     * turned into a ray, and the mode reports itself unavailable rather than guessing silently.
+     */
+    @Synchronized
+    fun setMonocular(enabled: Boolean, camera: CameraModel?, policy: MonocularPolicy) {
+        monocularEnabled = enabled
+        monocularCamera = camera
+        monocularPolicy = policy
+        monocular.reset()
+    }
+
+    var monocularPolicy: MonocularPolicy = MonocularPolicy()
+        private set
+
     @Synchronized
     fun setPairingPolicy(policy: PairingPolicy) {
         pairingPolicy = policy
@@ -123,6 +154,7 @@ class ReconstructionPipeline(private val primaryDeviceId: String) {
 
     @Synchronized
     fun reset() {
+        monocular.reset()
         pairer.reset()
         motionAnalyzer.reset()
         filter.reset()
@@ -140,6 +172,7 @@ class ReconstructionPipeline(private val primaryDeviceId: String) {
             commonTimelineNs = observation.captureTimestampNs,
             timingUncertaintyNs = 0L,
         )
+        if (monocularEnabled) return submitMonocular(corrected, nowNs)
         return submit(corrected, isPrimary = true, nowNs = nowNs)
     }
 
@@ -157,6 +190,37 @@ class ReconstructionPipeline(private val primaryDeviceId: String) {
             ),
             isPrimary = false,
             nowNs = nowNs,
+        )
+    }
+
+    /**
+     * One camera, one clock, no pairing. Shares the filter, kinematics and motion stages with the stereo
+     * path on purpose: the only thing that differs is where the millimetres came from, and that difference
+     * is carried by `reconstruction.mode` rather than by a parallel downstream pipeline.
+     */
+    private fun submitMonocular(corrected: CorrectedObservation, nowNs: Long): Event {
+        val camera = monocularCamera
+            ?: return Event.Unavailable(
+                "single-device mode needs camera intrinsics — run calibration once on this device or " +
+                    "enable the approximate intrinsics fallback in Settings",
+            )
+        val startNanos = System.nanoTime()
+        val reconstruction = monocular.reconstruct(corrected.observation, camera, nowNs / 1_000_000L)
+        val filtered = filter.filter(reconstruction)
+        val joints = jointCalculator.compute(reconstruction)
+        val motion = motionAnalyzer.update(reconstruction, joints)
+        val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000.0
+        return Event.Reconstructed(
+            Output(
+                reconstruction = reconstruction,
+                filtered = filtered,
+                joints = joints,
+                motion = motion,
+                primary = corrected,
+                secondary = null,
+                pairReasons = reconstruction.notes,
+                reconstructionMs = elapsedMs,
+            ),
         )
     }
 

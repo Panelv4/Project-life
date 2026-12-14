@@ -114,3 +114,21 @@ a property of the design or the platform, not a bug being hidden.
 25. **Multi-hand support is type-level only.** `FingertipId` carries a hand slot and the engine is agnostic,
     but the app feeds only the primary hand, and two hands of the same handedness remain ambiguous in the
     stereo matcher (item 7).
+
+## Single-device (monocular) mode
+
+26. **Monocular depth is estimated, not measured.** One camera cannot observe depth, so the whole hand is
+    scaled from an assumed palm size. A 10 % error in the assumed palm width puts the hand 10 % further or
+    nearer than it is; distances *within* the hand scale with it, which is why a press (a few millimetres of
+    relative motion) still works while absolute placement can be off by several centimetres.
+27. **A rotated palm inflates the estimate.** Foreshortening only ever shortens an apparent palm span, and a
+    short span implies a far hand. One rotated palm axis is compensated by taking the smaller of the two palm
+    estimates; both axes rotated together is not compensable and inflates depth by up to ~40 %. Mitigation:
+    keep the palm roughly facing the camera. `MonocularReconstructionTest` asserts this failure rather than
+    hiding it.
+28. **Without a calibration the intrinsics are assumed.** A 65° horizontal field of view is a guess. It is
+    used only in a path that is already labelled approximate, and the Scene tab shows where the intrinsics
+    came from, but it is a guess.
+29. **Monocular frames are not measurements, and the dataset says so.** Every frame carries
+    `reconstructionMode`, and a monocular landmark has no re-projection residual (it is absent, not zero).
+    Validation experiments, calibration and clock synchronisation still require two devices.

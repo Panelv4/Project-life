@@ -39,6 +39,22 @@ enum class PairReliability(val label: String) {
     NOT_PAIRED("not_paired"),
 }
 
+/**
+ * How a [HandReconstruction] was produced.
+ *
+ * [STEREO] points are triangulated measurements. [MONOCULAR] points are *estimates*: one camera cannot
+ * observe depth, so the whole hand is scaled by a hand-size prior (see
+ * `reconstruction/MonocularReconstruction.kt`). Nothing downstream may present a MONOCULAR point as a
+ * measurement, which is why the mode travels with the reconstruction, the recorded frame and the UI.
+ */
+enum class ReconstructionMode(val label: String) {
+    STEREO("stereo"),
+    MONOCULAR("monocular"),
+    ;
+
+    val isMetric: Boolean get() = this == STEREO
+}
+
 /** One landmark of a reconstructed hand. */
 data class StereoLandmark(
     val index: Int,
@@ -100,6 +116,13 @@ data class HandReconstruction(
     val landmarks: List<StereoLandmark>,
     val handFrame: HandFrame?,
     val notes: List<String> = emptyList(),
+    /** Stereo by default so existing call sites keep their meaning. */
+    val mode: ReconstructionMode = ReconstructionMode.STEREO,
+    /**
+     * Palm-plane distance estimated from the hand-size prior, millimetres. NaN for stereo
+     * reconstructions, whose depth needs no prior.
+     */
+    val estimatedScaleMm: Double = Double.NaN,
 ) {
     val validCount: Int get() = landmarks.count { it.isMetric }
     val invalidGeometryCount: Int get() = landmarks.count { it.state == LandmarkValidity.INVALID_GEOMETRY }
