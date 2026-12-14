@@ -3,9 +3,10 @@ package dev.handtrace.core.lifecycle
 import dev.handtrace.core.lifecycle.TrackingLifecycle.FrameSink
 import dev.handtrace.core.lifecycle.TrackingLifecycle.TrackingState
 import kotlin.random.Random
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * Randomised-but-seeded lifecycle sequences.
@@ -110,31 +111,43 @@ class TrackingLifecycleSequenceTest {
     /** Structural invariants that must hold at every instant of every sequence. */
     private fun FakeRig.checkStructural(status: String) {
         checkInvariants()
-        assertTrue(violations.isEmpty(), "$status: ${violations.joinToString("; ")}")
+        assertTrue("$status: ${violations.joinToString("; ")}", violations.isEmpty())
         // Violations are per-step: keeping them would report an old, already-diagnosed problem.
         violations.clear()
 
         val snapshot = lifecycle.snapshot(now)
-        assertEquals(lifecycle.resources.cameraBound, snapshot.resources.cameraBound, "$status: snapshot drift")
+        assertEquals("$status: snapshot drift", lifecycle.resources.cameraBound, snapshot.resources.cameraBound)
         if (!lifecycle.running) {
-            assertEquals(TrackingState.INITIALIZING, lifecycle.state, "$status: stopped lifecycle not idle")
-            assertEquals(FrameSink.NONE, lifecycle.frameSink, "$status: stopped lifecycle still consuming frames")
-            assertEquals(TrackingLifecycle.ResourceState(), lifecycle.resources, "$status: resources leaked")
+            assertEquals("$status: stopped lifecycle not idle", TrackingState.INITIALIZING, lifecycle.state)
+            assertEquals(
+                "$status: stopped lifecycle still consuming frames",
+                FrameSink.NONE,
+                lifecycle.frameSink,
+            )
+            assertEquals("$status: resources leaked", TrackingLifecycle.ResourceState(), lifecycle.resources)
         }
         if (lifecycle.state == TrackingState.CALIBRATION_CAPTURE) {
-            assertEquals(FrameSink.CHECKERBOARD, lifecycle.frameSink, "$status: capture must feed the board detector")
+            assertEquals(
+                "$status: capture must feed the board detector",
+                FrameSink.CHECKERBOARD,
+                lifecycle.frameSink,
+            )
         }
         if (lifecycle.state == TrackingState.LIVE_TRACKING) {
-            assertEquals(FrameSink.TRACKER, lifecycle.frameSink, "$status: live tracking must feed the hand tracker")
+            assertEquals(
+                "$status: live tracking must feed the hand tracker",
+                FrameSink.TRACKER,
+                lifecycle.frameSink,
+            )
         }
         // The frame stream is never duplicated: derived from a single enum value.
         assertTrue(
-            FrameSink.entries.count { it == lifecycle.frameSink } == 1,
             "$status: frame sink must be unique",
+            FrameSink.entries.count { it == lifecycle.frameSink } == 1,
         )
         val history = lifecycle.history
         for (i in 1 until history.size) {
-            assertEquals(history[i - 1].to, history[i].from, "$status: non-contiguous transition at $i")
+            assertEquals("$status: non-contiguous transition at $i", history[i - 1].to, history[i].from)
         }
     }
 
@@ -188,32 +201,39 @@ class TrackingLifecycleSequenceTest {
 
             // Whatever happened, the rig must be recoverable without restarting the application.
             assertTrue(
-                rig.converge(),
                 "seed=$seed ended permanently unhealthy: state=${rig.lifecycle.state} stage=${rig.lifecycle.stage} msg=${rig.lifecycle.message}",
+                rig.converge(),
             )
             rig.checkStructural("seed=$seed after convergence")
-            assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state, "seed=$seed")
-            assertTrue(rig.cameraUp, "seed=$seed: camera must be bound after recovery")
-            assertTrue(rig.trackerUp, "seed=$seed: landmarker must be running after recovery")
+            assertEquals("seed=$seed", TrackingState.LIVE_TRACKING, rig.lifecycle.state)
+            assertTrue("seed=$seed: camera must be bound after recovery", rig.cameraUp)
+            assertTrue("seed=$seed: landmarker must be running after recovery", rig.trackerUp)
             assertTrue(
-                rig.lifecycle.frameSink == FrameSink.TRACKER,
                 "seed=$seed: recovered lifecycle must feed the tracker",
+                rig.lifecycle.frameSink == FrameSink.TRACKER,
             )
 
             // A healthy pipeline stays healthy: feed frames and ticks, nothing may degrade.
             rig.healthyFrames(6)
             rig.tick(steps = 2, stepMs = 50)
-            assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state, "seed=$seed: healthy pipeline regressed")
-            assertTrue(rig.lifecycle.stage == TrackingLifecycle.RecoveryStage.NONE, "seed=$seed: stage not cleared")
+            assertEquals(
+                "seed=$seed: healthy pipeline regressed",
+                TrackingState.LIVE_TRACKING,
+                rig.lifecycle.state,
+            )
+            assertTrue(
+                "seed=$seed: stage not cleared",
+                rig.lifecycle.stage == TrackingLifecycle.RecoveryStage.NONE,
+            )
         }
 
         assertEquals(120, sequences)
-        assertTrue(actions > 2_400, "expected a substantial action count, got $actions")
-        assertTrue(sequences >= 100, "the brief requires at least 100 lifecycle sequences")
+        assertTrue("expected a substantial action count, got $actions", actions > 2_400)
+        assertTrue("the brief requires at least 100 lifecycle sequences", sequences >= 100)
         // The sequences must actually exercise the interesting paths, otherwise this proves nothing.
-        assertTrue(recoveries > 0, "no recovery was ever exercised")
-        assertTrue(errorsSeen > 0, "no ERROR state was ever exercised")
-        assertTrue(shutdowns > 0, "no shutdown was ever exercised")
+        assertTrue("no recovery was ever exercised", recoveries > 0)
+        assertTrue("no ERROR state was ever exercised", errorsSeen > 0)
+        assertTrue("no shutdown was ever exercised", shutdowns > 0)
     }
 
     @Test
@@ -233,8 +253,8 @@ class TrackingLifecycleSequenceTest {
         }
         assertTrue(rig.converge())
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)
-        assertEquals(1, rig.bindAttempts, "rapid toggling must not churn the camera binding")
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertEquals("rapid toggling must not churn the camera binding", 1, rig.bindAttempts)
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -253,7 +273,7 @@ class TrackingLifecycleSequenceTest {
                 4 -> rig.apply(Action.RECOVER)
             }
             rig.checkStructural("failure $i")
-            assertTrue(rig.bindAttempts - rig.unbindCount <= 1, "binding leak at $i")
+            assertTrue("binding leak at $i", rig.bindAttempts - rig.unbindCount <= 1)
         }
         assertTrue(rig.converge())
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)

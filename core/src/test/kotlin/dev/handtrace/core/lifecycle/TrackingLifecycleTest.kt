@@ -4,10 +4,10 @@ import dev.handtrace.core.lifecycle.TrackingLifecycle.LifecycleCommand as Cmd
 import dev.handtrace.core.lifecycle.TrackingLifecycle.FrameSink
 import dev.handtrace.core.lifecycle.TrackingLifecycle.RecoveryStage
 import dev.handtrace.core.lifecycle.TrackingLifecycle.TrackingState
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * JVM harness that stands in for the Android side: it executes the lifecycle's commands against fake
@@ -185,11 +185,11 @@ class TrackingLifecycleTest {
         val rig = FakeRig()
         assertTrue(rig.start())
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)
-        assertEquals(1, rig.bindAttempts, "one camera binding")
-        assertEquals(1, rig.trackerStarts, "one landmarker")
+        assertEquals("one camera binding", 1, rig.bindAttempts)
+        assertEquals("one landmarker", 1, rig.trackerStarts)
         assertTrue(rig.cameraUp && rig.trackerUp)
         assertEquals(FrameSink.TRACKER, rig.lifecycle.frameSink)
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -199,8 +199,8 @@ class TrackingLifecycleTest {
         assertEquals(1, rig.bindAttempts)
         repeat(5) { assertFalse(rig.lifecycle.start(rig.now)) }
         rig.execute()
-        assertEquals(1, rig.bindAttempts, "duplicate start must not rebind the camera")
-        assertEquals(1, rig.trackerStarts, "duplicate start must not recreate the landmarker")
+        assertEquals("duplicate start must not rebind the camera", 1, rig.bindAttempts)
+        assertEquals("duplicate start must not recreate the landmarker", 1, rig.trackerStarts)
         assertEquals(5, rig.lifecycle.duplicateStarts)
     }
 
@@ -211,10 +211,10 @@ class TrackingLifecycleTest {
         rig.start()
         rig.healthyFrames()
         repeat(50) { cycle ->
-            assertTrue(rig.lifecycle.enterCalibration(rig.now), "cycle $cycle enter")
+            assertTrue("cycle $cycle enter", rig.lifecycle.enterCalibration(rig.now))
             rig.execute()
             assertEquals(TrackingState.CALIBRATION_PREPARATION, rig.lifecycle.state)
-            assertEquals(FrameSink.NONE, rig.lifecycle.frameSink, "no double consumption while switching")
+            assertEquals("no double consumption while switching", FrameSink.NONE, rig.lifecycle.frameSink)
 
             rig.advance(50)
             rig.lifecycle.calibrationCaptureReady(rig.now)
@@ -222,7 +222,7 @@ class TrackingLifecycleTest {
             assertEquals(TrackingState.CALIBRATION_CAPTURE, rig.lifecycle.state)
             repeat(3) {
                 rig.frame()
-                assertEquals("checkerboard", rig.frameConsumers.last(), "frames must reach the board detector")
+                assertEquals("frames must reach the board detector", "checkerboard", rig.frameConsumers.last())
             }
 
             rig.lifecycle.finishCalibration(rig.now, succeeded = true, detail = "cycle $cycle")
@@ -230,12 +230,12 @@ class TrackingLifecycleTest {
             assertEquals(TrackingState.TRACKING_RECOVERY, rig.lifecycle.state)
 
             rig.healthyFrames(6)
-            assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state, "cycle $cycle did not recover")
+            assertEquals("cycle $cycle did not recover", TrackingState.LIVE_TRACKING, rig.lifecycle.state)
             assertEquals(RecoveryStage.NONE, rig.lifecycle.stage)
-            assertEquals(1, rig.bindAttempts, "calibration must not rebind the camera")
+            assertEquals("calibration must not rebind the camera", 1, rig.bindAttempts)
             assertTrue(rig.cameraUp && rig.trackerUp)
         }
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
         assertTrue(rig.lifecycle.history.count { it.to == TrackingState.LIVE_TRACKING } >= 50)
     }
 
@@ -253,11 +253,11 @@ class TrackingLifecycleTest {
 
         assertTrue(rig.lifecycle.cancelCalibration(rig.now, "user cancelled"))
         rig.execute()
-        assertFalse(rig.collecting, "board collection must stop on cancel")
-        assertFalse(rig.peerCapturing, "phone must be told to stop capturing")
-        assertTrue(rig.driveUntilHealthy(), "cancel must restore tracking, state=${rig.lifecycle.state}")
-        assertEquals(1, rig.bindAttempts, "cancel must not touch the camera binding")
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertFalse("board collection must stop on cancel", rig.collecting)
+        assertFalse("phone must be told to stop capturing", rig.peerCapturing)
+        assertTrue("cancel must restore tracking, state=${rig.lifecycle.state}", rig.driveUntilHealthy())
+        assertEquals("cancel must not touch the camera binding", 1, rig.bindAttempts)
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -275,10 +275,10 @@ class TrackingLifecycleTest {
         rig.execute()
         assertTrue(rig.driveUntilHealthy())
         assertTrue(
-            rig.lifecycle.lastOutcome.contains("1 of 8"),
             "the calibration outcome must survive recovery: '${rig.lifecycle.lastOutcome}'",
+            rig.lifecycle.lastOutcome.contains("1 of 8"),
         )
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -300,10 +300,10 @@ class TrackingLifecycleTest {
         rig.advance(400)
         rig.lifecycle.finishCalibration(rig.now, succeeded = false, detail = "solve failed: degenerate geometry")
         rig.execute()
-        assertTrue(rig.driveUntilHealthy(), "state=${rig.lifecycle.state}")
+        assertTrue("state=${rig.lifecycle.state}", rig.driveUntilHealthy())
         assertTrue(
-            rig.lifecycle.lastOutcome.contains("degenerate"),
             "the solve failure must stay visible after recovery: '${rig.lifecycle.lastOutcome}'",
+            rig.lifecycle.lastOutcome.contains("degenerate"),
         )
     }
 
@@ -324,10 +324,10 @@ class TrackingLifecycleTest {
         rig.tick(steps = 12, stepMs = 100)
         assertEquals(TrackingState.ERROR, rig.lifecycle.state)
         assertEquals(RecoveryStage.CALIBRATION_PROCESSING, rig.lifecycle.stage)
-        assertTrue(rig.lifecycle.message.contains("did not finish"), rig.lifecycle.message)
+        assertTrue(rig.lifecycle.message, rig.lifecycle.message.contains("did not finish"))
 
         rig.tick(steps = 6, stepMs = 100)
-        assertTrue(rig.driveUntilHealthy(), "automatic retry must leave ERROR, state=${rig.lifecycle.state}")
+        assertTrue("automatic retry must leave ERROR, state=${rig.lifecycle.state}", rig.driveUntilHealthy())
     }
 
     @Test
@@ -342,12 +342,16 @@ class TrackingLifecycleTest {
         assertEquals(TrackingState.TRACKING_RECOVERY, rig.lifecycle.state)
         assertEquals(RecoveryStage.CAMERA_FRAMES, rig.lifecycle.stage)
         assertFalse(rig.lifecycle.mayFeedCheckerboard)
-        assertEquals(bindsBefore + 1, rig.bindAttempts, "recovery must rebind the camera")
-        assertTrue(rig.trackerUp, "recovery must re-arm the tracker")
+        assertEquals("recovery must rebind the camera", bindsBefore + 1, rig.bindAttempts)
+        assertTrue("recovery must re-arm the tracker", rig.trackerUp)
 
         rig.healthyFrames()
-        assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state, "recovery must complete once frames flow")
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertEquals(
+            "recovery must complete once frames flow",
+            TrackingState.LIVE_TRACKING,
+            rig.lifecycle.state,
+        )
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -362,8 +366,8 @@ class TrackingLifecycleTest {
         rig.frames(40, withObservation = false, withUiDispatch = false)
         assertEquals(TrackingState.TRACKING_RECOVERY, rig.lifecycle.state)
         assertEquals(RecoveryStage.DETECTOR_OBSERVATIONS, rig.lifecycle.stage)
-        assertEquals(startsBefore + 1, rig.trackerStarts, "the landmarker must be recreated")
-        assertEquals(bindsBefore, rig.bindAttempts, "a detector stall must not rebind the camera")
+        assertEquals("the landmarker must be recreated", startsBefore + 1, rig.trackerStarts)
+        assertEquals("a detector stall must not rebind the camera", bindsBefore, rig.bindAttempts)
 
         rig.healthyFrames()
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)
@@ -392,7 +396,7 @@ class TrackingLifecycleTest {
         rig.tick(steps = 40, stepMs = 100)
         assertEquals(TrackingState.ERROR, rig.lifecycle.state)
         assertEquals(RecoveryStage.CAMERA_FRAMES, rig.lifecycle.stage)
-        assertTrue(rig.lifecycle.message.contains("recovery failed"), rig.lifecycle.message)
+        assertTrue(rig.lifecycle.message, rig.lifecycle.message.contains("recovery failed"))
         assertTrue(rig.lifecycle.snapshot(rig.now).lastFrameAgeMs > 1_000)
         // The failure is never silent: the stage is exposed for the UI.
         assertEquals(RecoveryStage.CAMERA_FRAMES, rig.lifecycle.snapshot(rig.now).stage)
@@ -406,12 +410,12 @@ class TrackingLifecycleTest {
         rig.bindShouldFail = true
         rig.tick(steps = 20, stepMs = 100)
         assertEquals(RecoveryStage.CAMERA_FRAMES, rig.lifecycle.stage)
-        assertTrue(rig.lifecycle.message.contains("camera"), rig.lifecycle.message)
+        assertTrue(rig.lifecycle.message, rig.lifecycle.message.contains("camera"))
         // Once the camera is free again, recovery succeeds without restarting the app.
         rig.bindShouldFail = false
         assertTrue(rig.lifecycle.recover(rig.now, "camera released"))
         rig.execute()
-        assertTrue(rig.driveUntilHealthy(maxSteps = 300), "state=${rig.lifecycle.state}")
+        assertTrue("state=${rig.lifecycle.state}", rig.driveUntilHealthy(maxSteps = 300))
         assertTrue(rig.cameraUp)
     }
 
@@ -433,7 +437,7 @@ class TrackingLifecycleTest {
         assertEquals(TrackingState.TRACKING_RECOVERY, rig.lifecycle.state)
         rig.healthyFrames()
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -447,7 +451,7 @@ class TrackingLifecycleTest {
         // Framing continues locally: no recovery storm.
         rig.healthyFrames(10)
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)
-        assertTrue(rig.lifecycle.message.contains("phone disconnected"), rig.lifecycle.message)
+        assertTrue(rig.lifecycle.message, rig.lifecycle.message.contains("phone disconnected"))
 
         rig.lifecycle.onPeerLinkChanged(true, rig.now)
         rig.healthyFrames(10)
@@ -467,14 +471,14 @@ class TrackingLifecycleTest {
         assertTrue(rig.collecting)
 
         rig.tick(steps = 12, stepMs = 100) // no frames while collecting
-        assertFalse(rig.collecting, "collection must stop when the camera dies")
-        assertFalse(rig.peerCapturing, "the phone must be told to stop capturing")
+        assertFalse("collection must stop when the camera dies", rig.collecting)
+        assertFalse("the phone must be told to stop capturing", rig.peerCapturing)
         assertEquals(TrackingState.TRACKING_RECOVERY, rig.lifecycle.state)
         assertEquals(RecoveryStage.CAMERA_FRAMES, rig.lifecycle.stage)
 
         rig.healthyFrames()
         assertEquals(TrackingState.LIVE_TRACKING, rig.lifecycle.state)
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
     }
 
     @Test
@@ -494,7 +498,7 @@ class TrackingLifecycleTest {
 
         val consumers = rig.frameConsumers
         assertEquals(listOf("tracker"), consumers.subList(0, 3).distinct())
-        assertEquals(listOf("dropped"), consumers.subList(3, 8).distinct(), "preparation must not feed anyone")
+        assertEquals("preparation must not feed anyone", listOf("dropped"), consumers.subList(3, 8).distinct())
         assertEquals(listOf("checkerboard"), consumers.subList(8, 13).distinct())
         assertEquals(listOf("tracker"), consumers.subList(13, 18).distinct())
     }
@@ -524,13 +528,13 @@ class TrackingLifecycleTest {
                 }
             }
             rig.execute()
-            assertTrue(rig.lifecycle.recover(rig.now, "manual"), "recover() must be accepted from $stage")
+            assertTrue("recover() must be accepted from $stage", rig.lifecycle.recover(rig.now, "manual"))
             rig.execute()
             assertTrue(
-                rig.driveUntilHealthy(maxSteps = 400),
                 "manual recovery from ${stage} did not reach live tracking (state=${rig.lifecycle.state}, stage=${rig.lifecycle.stage})",
+                rig.driveUntilHealthy(maxSteps = 400),
             )
-            assertTrue(rig.violations.isEmpty(), "$stage: ${rig.violations.joinToString()}")
+            assertTrue("$stage: ${rig.violations.joinToString()}", rig.violations.isEmpty())
         }
     }
 
@@ -541,7 +545,7 @@ class TrackingLifecycleTest {
         rig.healthyFrames()
         rig.tick(steps = 40, stepMs = 100)
         assertEquals(TrackingState.ERROR, rig.lifecycle.state)
-        assertFalse(rig.lifecycle.enterCalibration(rig.now), "calibration from ERROR would hide the failure")
+        assertFalse("calibration from ERROR would hide the failure", rig.lifecycle.enterCalibration(rig.now))
         rig.execute()
         assertFalse(rig.collecting)
     }
@@ -574,10 +578,10 @@ class TrackingLifecycleTest {
 
         rig.lifecycle.shutdown(rig.now)
         rig.execute()
-        assertFalse(rig.cameraUp, "camera must be unbound")
-        assertFalse(rig.trackerUp, "landmarker must be closed")
-        assertFalse(rig.collecting, "collection must stop")
-        assertFalse(rig.peerCapturing, "phone must be released")
+        assertFalse("camera must be unbound", rig.cameraUp)
+        assertFalse("landmarker must be closed", rig.trackerUp)
+        assertFalse("collection must stop", rig.collecting)
+        assertFalse("phone must be released", rig.peerCapturing)
         assertEquals(TrackingState.INITIALIZING, rig.lifecycle.state)
         assertFalse(rig.lifecycle.running)
         assertTrue(rig.lifecycle.takeCommands().isEmpty())
@@ -585,9 +589,9 @@ class TrackingLifecycleTest {
         // Shutdown twice is a no-op, and restarting afterwards works from a clean slate.
         rig.lifecycle.shutdown(rig.now)
         rig.execute()
-        assertTrue(rig.violations.isEmpty(), rig.violations.joinToString())
+        assertTrue(rig.violations.joinToString(), rig.violations.isEmpty())
         assertTrue(rig.start())
-        assertEquals(2, rig.bindAttempts, "restart binds the camera once more")
+        assertEquals("restart binds the camera once more", 2, rig.bindAttempts)
         assertTrue(rig.cameraUp && rig.trackerUp)
     }
 
@@ -608,7 +612,7 @@ class TrackingLifecycleTest {
         val history = rig.lifecycle.history
         assertTrue(history.size >= 5)
         for (i in 1 until history.size) {
-            assertEquals(history[i - 1].to, history[i].from, "transition $i is not contiguous")
+            assertEquals("transition $i is not contiguous", history[i - 1].to, history[i].from)
         }
         assertEquals(TrackingState.INITIALIZING, history.first().from)
         assertEquals(TrackingState.LIVE_TRACKING, history.last().to)
