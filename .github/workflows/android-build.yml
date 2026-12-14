@@ -81,7 +81,7 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import json, os, pathlib, urllib.request
+          import html, json, os, pathlib, re, urllib.request
 
           repo = os.environ["REPO"]
           token = os.environ["GH_TOKEN"]
@@ -102,6 +102,15 @@ jobs:
                   tail = lines[-40:]
                   chunk = "\n".join(dict.fromkeys(interesting + ["", "--- tail ---", ""] + tail))
                   parts.append(f"### {name}\n```\n{chunk[-14000:]}\n```")
+
+          # JUnit XML failure messages: the assertion text is what makes a fix possible.
+          failures = []
+          for results in pathlib.Path("core/build/test-results").glob("**/*.xml"):
+              text = results.read_text(errors="replace")
+              for match in re.finditer(r'<testcase name="([^"]*)"[^>]*>\s*<failure[^>]*message="([^"]*)"', text):
+                  failures.append(f"{match.group(1)}: {html.unescape(match.group(2))[:500]}")
+          if failures:
+              parts.append("### test failures\n```\n" + "\n".join(failures[:60]) + "\n```")
 
           body = f"Build failure on commit `{sha}` — {run_url}\n\n" + "\n\n".join(parts)
           body = body[:60000]
