@@ -76,18 +76,28 @@ class RollingStat(val capacity: Int = 240) {
 class FpsCounter(private val windowNs: Long = 1_000_000_000L) {
     private val timestamps = ArrayDeque<Long>()
 
+    /** Most recent rate estimate in frames per second (0 until two frames have been seen). */
+    var rate: Double = 0.0
+        private set
+
     fun tick(timestampNs: Long): Double {
         timestamps.addLast(timestampNs)
         while (timestamps.isNotEmpty() && timestampNs - timestamps.first() > windowNs) {
             timestamps.removeFirst()
         }
-        if (timestamps.size < 2) return 0.0
-        val span = timestamps.last() - timestamps.first()
-        if (span <= 0) return 0.0
-        return (timestamps.size - 1) * 1_000_000_000.0 / span
+        rate = if (timestamps.size < 2) {
+            0.0
+        } else {
+            val span = timestamps.last() - timestamps.first()
+            if (span <= 0) 0.0 else (timestamps.size - 1) * 1_000_000_000.0 / span
+        }
+        return rate
     }
 
-    fun reset() = timestamps.clear()
+    fun reset() {
+        timestamps.clear()
+        rate = 0.0
+    }
 }
 
 /** Simple counter with a bits-per-second estimate for the network panel. */

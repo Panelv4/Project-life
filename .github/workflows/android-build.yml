@@ -29,15 +29,16 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Core unit tests
+      - name: Core unit tests and debug compile (continued on error)
         run: |
           set -o pipefail
-          gradle :core:test --no-daemon --stacktrace 2>&1 | tee /tmp/core-test.log
+          gradle :core:test :app:assembleDebug --no-daemon --continue --stacktrace 2>&1 | tee /tmp/build.log
 
-      - name: Assemble debug APK
+      - name: Report which tasks failed
+        if: failure()
         run: |
-          set -o pipefail
-          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/assemble.log
+          echo "--- failed tasks ---"
+          grep -E "^> Task .*FAILED|^e: " /tmp/build.log | head -80 || true
 
       - name: Verify debug APK
         run: |
@@ -88,14 +89,14 @@ jobs:
           sha = os.environ["COMMIT_SHA"][:8]
 
           parts = []
-          for name in ("core-test.log", "assemble.log", "release.log"):
+          for name in ("build.log", "release.log"):
               path = pathlib.Path("/tmp") / name
               if path.exists():
                   text = path.read_text(errors="replace")
                   lines = text.splitlines()
                   # keep the tail, plus every compiler/test error line
                   interesting = [l for l in lines if any(k in l for k in ("error:", "e: ", "FAILED", "failure:", "Caused by", "Execution failed", "> Task", "AssertionError", "expected:"))]
-                  tail = lines[-120:]
+                  tail = lines[-60:]
                   chunk = "\n".join(dict.fromkeys(interesting + ["", "--- tail ---", ""] + tail))
                   parts.append(f"### {name}\n```\n{chunk[-14000:]}\n```")
 

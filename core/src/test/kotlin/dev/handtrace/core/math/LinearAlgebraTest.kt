@@ -1,5 +1,6 @@
 package dev.handtrace.core.math
 
+import dev.handtrace.core.geometry.CameraPose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
