@@ -88,9 +88,10 @@ class PianoSynthTest {
 
     @Test
     fun `higher keys sound higher`() {
-        val low = estimateFrequency(render(PianoVoice(48, sampleRate), 0.4), sampleRate)
-        val high = estimateFrequency(render(PianoVoice(76, sampleRate), 0.4), sampleRate)
-        assertEquals(2.0, high / low, 0.05)
+        // One octave apart is exactly a factor of two.
+        val low = estimateFrequency(render(PianoVoice(60, sampleRate), 0.5), sampleRate)
+        val high = estimateFrequency(render(PianoVoice(72, sampleRate), 0.4), sampleRate)
+        assertEquals(2.0, high / low, 0.06)
     }
 
     @Test

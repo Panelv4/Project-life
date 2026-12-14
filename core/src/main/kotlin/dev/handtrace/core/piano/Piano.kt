@@ -175,6 +175,10 @@ class PianoTool(
     var noteOffCount: Long = 0L
         private set
 
+    /** Presses that landed on a key another finger was already holding (no new strike). */
+    var repeatedHoldCount: Long = 0L
+        private set
+
     /** MIDI notes currently sounding because of this tool. */
     val soundingNotes: Set<Int>
         get() = heldBy.keys.mapNotNull { keyByObject[it]?.midi }.toSet()
@@ -189,7 +193,14 @@ class PianoTool(
             is InteractionEvent.Press -> {
                 val holders = heldBy.getOrPut(event.objectId) { ArrayList() }
                 if (holders.contains(event.finger)) return
+                // A key that is already down does not strike again: a second finger on the same key just
+                // keeps it held, which is what a real keyboard does.
+                val alreadyDown = holders.isNotEmpty()
                 holders.add(event.finger)
+                if (alreadyDown) {
+                    repeatedHoldCount++
+                    return
+                }
                 val velocity = velocityFor(event.depthMm)
                 synth?.noteOn(key.midi, velocity)
                 noteOnCount++

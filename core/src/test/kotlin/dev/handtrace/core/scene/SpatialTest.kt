@@ -79,8 +79,13 @@ class SpatialTest {
         val twoCmInFront = pad.probe(Vec3(0.0, 0.0, 480.0))
         assertEquals(20.0, twoCmInFront.signedDistanceMm, 1e-6)
         assertEquals(-1.0, twoCmInFront.normalWorld.z, 1e-6)
+        // Scaling about the pad's own centre does not change the distance along its normal…
         val scaled = pad.scaledBy(2.0)
-        assertEquals(40.0, scaled.probe(Vec3(0.0, 0.0, 480.0)).signedDistanceMm, 1e-6)
+        assertEquals(20.0, scaled.probe(Vec3(0.0, 0.0, 480.0)).signedDistanceMm, 1e-6)
+        // …but it does grow the face: a point 60 mm off-centre is off the small pad and on the large one.
+        val offset = Vec3(60.0, 0.0, 490.0)
+        assertTrue("off the 100 mm pad", !pad.probe(offset).insideFootprint)
+        assertTrue("on the 200 mm pad", scaled.probe(offset).insideFootprint)
     }
 
     @Test

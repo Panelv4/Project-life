@@ -86,7 +86,8 @@ class ManipulationControllerTest {
         val scene = scene()
         val driver = Driver(scene)
         driver.grab()
-        repeat(8) { i -> driver.step(pose(pinch = Vec3(5.0 * (i + 1), 0.0, 568.0))) }
+        // 2 mm per frame: the smoothing lag for a *moving* hand is v·(1−gain)/gain ≈ 1 mm.
+        repeat(20) { i -> driver.step(pose(pinch = Vec3(2.0 * (i + 1), 0.0, 568.0))) }
         val obj = scene.get(boxId)!!
         assertEquals("follows the hand in x", 40.0, obj.transform.position.x, 2.0)
         // The grabbed local point is still the one under the pinch.

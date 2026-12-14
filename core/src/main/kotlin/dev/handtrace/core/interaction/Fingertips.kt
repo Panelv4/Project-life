@@ -118,7 +118,9 @@ class FingertipRegistry(private val config: Config = Config()) {
         for ((id, raw) in positions) {
             if (!raw.isFinite()) continue
             val track = tracks.getOrPut(id) { Track(id) }
-            val dtSeconds = if (track.lastSeenMs > 0L && nowMs > track.lastSeenMs) (nowMs - track.lastSeenMs) / 1000.0 else 0.0
+            // `lastSeenMs` is not a sentinel: the very first frame can legitimately be timestamped 0, so
+            // the elapsed time is only meaningful once the track has a previous measurement.
+            val dtSeconds = if (track.initialized && nowMs > track.lastSeenMs) (nowMs - track.lastSeenMs) / 1000.0 else 0.0
             val displacement = if (track.initialized) raw - track.smoothed else Vec3.ZERO
             val instantSpeed = if (dtSeconds > 1e-6) displacement.norm() / dtSeconds else 0.0
             if (track.initialized && instantSpeed > config.maxPlausibleSpeedMmPerSec) {

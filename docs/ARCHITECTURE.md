@@ -30,6 +30,12 @@ notebook) — nothing in the measurement path depends on the Android UI.
 | `synthetic` | `SyntheticStereo`: ground-truth hand + rig + projection, used by tests to check the pipeline recovers known geometry |
 | `validation` | experiments A–G over recorded frames |
 | `lifecycle` | `TrackingLifecycle`: the pipeline state machine, resource-owning commands, staged recovery and watchdog shared by both roles (see [LIFECYCLE.md](LIFECYCLE.md)) |
+| `scene` | `EnvironmentFrame` (camera → Y-up environment millimetres), analytic collision (`Plane`/`Box`/`Sphere`) with signed distance and footprint margin, `SceneObject` with capabilities, `Scene` registry (see [INTERACTION.md](INTERACTION.md)) |
+| `interaction` | `FingertipId`/`FingertipRegistry` (identity, jitter damping, loss/recovery), `InteractionEngine` (IDLE→HOVER→CONTACT→PRESSED→RELEASED plus LOST_TRACKING), `HandPose` |
+| `manipulation` | `ManipulationController`: grab/move/rotate/resize that keeps the grabbed point under the hand, with deadzones, rate limits and constraints |
+| `piano` | `PianoLayout` + `PianoTool`: keyboard geometry, note assignment, press/release → note events |
+| `audio` | `PianoSynth`: additive struck-string voices, polyphony with voice stealing, per-note release (no Android types) |
+| `environment` | `VirtualEnvironment` (scene + engine + manipulation + tools), `VirtualTool` contract, control panel tool, clocks |
 
 ## :app
 
@@ -44,8 +50,10 @@ notebook) — nothing in the measurement path depends on the Android UI.
 | `secondary` | `SecondaryController` (own camera + tracker + transmission + calibration mode) |
 | `data` | Room database (session index), `SessionRepository` (frames, dataset rebuild, export) |
 | `recording` | `SessionRecorder` (start/pause/resume/stop, JSONL append, metadata, auto export) |
-| `visualization` | OpenGL ES 2.0 renderer (bones, joints, axes), orbit/zoom view, Compose wrapper |
-| `ui` | Compose screens: Home, MASTER (Track/3D/Diag/Record), SECONDARY, Calibration, Sessions, Settings, Validation, Docs |
+| `visualization` | OpenGL ES 2.0 renderer (bones, joints, axes, **scene quads and lines**), orbit/zoom view, Compose wrapper, measured render rate |
+| `audio` | `AndroidAudioEngine`: AudioTrack output thread for the `:core` synthesiser, measured buffer and enqueue latency |
+| `environment` | `EnvironmentBridge`: camera → environment conversion, hand pose, drives the environment, audio feed, scene → render primitives, measured metrics |
+| `ui` | Compose screens: Home, MASTER (**Scene**/Track/3D/Diag/Record), SECONDARY, Calibration, Sessions, Settings, Validation, Docs |
 
 Camera binding, the MediaPipe landmarker, the checkerboard detector, the reconstruction pipeline and
 the peer capture notifications are **owned by exactly one object per role** and are only touched by
@@ -61,8 +69,20 @@ tablet camera ──► MediaPipeHandTracker ─┐
 phone camera ──► MediaPipeHandTracker ──┘        │                    │
         │                                        │                    ├─► SessionRecorder ─► JSONL ─► export
         └─► WebSocket (obs + clock sync) ────────┘                    ├─► Compose UI (2D overlays, tables)
-                                                                       └─► HandRenderer (OpenGL ES)
+                                                                       ├─► HandRenderer (OpenGL ES)
+                                                                       │
+                                                                       └─► EnvironmentBridge ─► VirtualEnvironment
+                                                                                 │                 │  │
+                                                                                 │                 │  └─► tools (piano, panel, …)
+                                                                                 │                 └─► InteractionEngine + Scene
+                                                                                 ├─► AndroidAudioEngine ─► PianoSynth ─► AudioTrack
+                                                                                 └─► SceneRender ─► HandRenderer (scene quads/lines)
 ```
+
+The ten layers of the platform are listed with their exact locations in
+[INTERACTION.md §9](INTERACTION.md). The important property is that `:core` stays Android-free all the way
+up to the piano and the environment: the only Android additions are the audio device, the GL drawing and the
+coordinate *conversion* call site.
 
 Threading:
 
@@ -70,6 +90,8 @@ Threading:
 * The WebSocket library owns its threads; `ReconstructionPipeline` is `@Synchronized` at its entry
   points so master frames and phone observations can meet safely.
 * UI reads `StateFlow`s; nothing in the measurement path touches Compose.
+* The environment is updated on the measurement thread that publishes `Output`; the audio thread only ever
+  calls the (synchronised) synthesiser; the renderer receives immutable primitive lists.
 
 ## Why these choices
 
@@ -82,3 +104,8 @@ Threading:
   observations. The type system (`point: Vec3?`) enforces it at the API level.
 * **Raw and filtered kept apart** — filtering is a display/post-processing concern; the measurement
   record must remain the measurement record.
+* **Interaction is a state machine on measured points, not a heuristic on pixels** — the press engine only
+  ever sees millimetres from the reconstructor, which is why the whole interaction layer can be tested
+  without a camera and why a tool cannot fabricate a touch.
+* **Tools own their objects; the engine owns the rules** — adding a piano key, a button or a new instrument
+  never touches the interaction or collision code.

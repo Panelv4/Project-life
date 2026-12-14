@@ -283,11 +283,16 @@ class InteractionEngine(private val config: InteractionConfig = InteractionConfi
             candidates[obj.id] = obj.probe(sample.position)
         }
 
+        // Only objects whose *face* is under the fingertip are candidates. A flat pad reports a distance
+        // along its normal regardless of where the finger is across it, so without this check a fingertip
+        // beside a key would be "20 mm from" every key in the row and the nearest-by-distance rule would
+        // pick the wrong one.
         val nearby = scene.near(
             point = sample.position,
             maxDistanceMm = config.hoverExitMm,
             predicate = { it.isPressable && !it.locked },
-        ).take(config.maxCandidatesPerFinger)
+        ).filter { it.second.insideFootprint }
+            .take(config.maxCandidatesPerFinger)
         for ((obj, probe) in nearby) {
             candidates.putIfAbsent(obj.id, probe)
         }
@@ -295,7 +300,9 @@ class InteractionEngine(private val config: InteractionConfig = InteractionConfi
         // One fingertip interacts with at most one object at a time. That is physically what a finger
         // does, and it is what stops a black piano key from also triggering the white key behind it.
         val pressed = existing.firstOrNull { it.state == InteractionState.PRESSED && candidates.containsKey(it.objectId) }
-        val chosenId = pressed?.objectId ?: candidates.entries.minByOrNull { it.value.signedDistanceMm }?.key
+        val chosenId = pressed?.objectId ?: candidates.entries
+            .sortedWith(compareBy({ if (it.value.insideFootprint) 0 else 1 }, { it.value.signedDistanceMm }))
+            .firstOrNull()?.key
 
         for ((objectId, probe) in candidates) {
             val track = trackFor(sample.id, objectId)
