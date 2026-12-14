@@ -25,6 +25,8 @@ class TrackingLifecycleSequenceTest {
         CAPTURE_READY, BOARD_FRAME, BEGIN_PROCESSING, FINISH_OK, FINISH_FAIL, CANCEL,
         CAMERA_FAILURE, TRACKER_FAILURE, PEER_CONNECT, PEER_DISCONNECT, SUSPEND, RESUME,
         RECOVER, SHUTDOWN,
+        /** Three seconds in which no frame arrives at all: the only reliable way to exhaust recovery. */
+        SILENCE,
     }
 
     private fun FakeRig.converge(maxIterations: Int = 400): Boolean {
@@ -105,6 +107,7 @@ class TrackingLifecycleSequenceTest {
                 lifecycle.shutdown(now)
                 execute()
             }
+            Action.SILENCE -> tick(steps = 30, stepMs = 100)
         }
     }
 
@@ -160,7 +163,7 @@ class TrackingLifecycleSequenceTest {
             Action.BEGIN_PROCESSING to 2, Action.FINISH_OK to 3, Action.FINISH_FAIL to 2,
             Action.CANCEL to 2, Action.CAMERA_FAILURE to 2, Action.TRACKER_FAILURE to 2,
             Action.PEER_CONNECT to 1, Action.PEER_DISCONNECT to 1, Action.SUSPEND to 1,
-            Action.RESUME to 1, Action.RECOVER to 2, Action.SHUTDOWN to 1,
+            Action.RESUME to 1, Action.RECOVER to 2, Action.SHUTDOWN to 1, Action.SILENCE to 2,
         )
         val pool = weights.flatMap { (action, weight) -> List(weight) { action } }
         val config = TrackingLifecycle.Config(
