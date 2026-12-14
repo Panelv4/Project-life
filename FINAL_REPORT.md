@@ -19,7 +19,7 @@ states plainly where verification was impossible in this environment.
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
 | Automated tests | 260 (256 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
-| Latest green run | GitHub Actions run `49271502714` (commit `ffc0a6c`) |
+| Latest green run | `49272531987` (commit `9144dc1`) at the time of writing — the workflow is the source of truth |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
 | Bundled model | `app/src/main/assets/hand_landmarker.task`, 7,819,105 B, sha256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
@@ -407,7 +407,7 @@ engine (it consumes events), and the renderer receives primitive lists rather th
 
 ### 9.2 Automated test report
 
-**260 tests, all green** in run `49271502714` (commit `ffc0a6c`): 256 in `:core`, 4 in `:app`. The 154
+**260 tests, all green** in run `49272531987` (commit `9144dc1`): 256 in `:core`, 4 in `:app`. The 154
 pre-existing tests are unchanged — none was weakened, skipped or removed.
 
 New suites (107 tests) and what each one actually proves:
