@@ -94,9 +94,12 @@ jobs:
               if path.exists():
                   text = path.read_text(errors="replace")
                   lines = text.splitlines()
-                  # keep the tail, plus every compiler/test error line
-                  interesting = [l for l in lines if any(k in l for k in ("error:", "e: ", "FAILED", "failure:", "Caused by", "Execution failed", "> Task", "AssertionError", "expected:"))]
-                  tail = lines[-60:]
+                  # keep the tail, plus every compiler/test error line and a little context
+                  interesting = []
+                  for index, line in enumerate(lines):
+                      if any(k in line for k in ("error:", "e: ", "FAILED", "failure:", "Caused by", "Execution failed", "> Task", "AssertionError", "expected:", "overload resolution")):
+                          interesting.extend(lines[index:index + 3])
+                  tail = lines[-40:]
                   chunk = "\n".join(dict.fromkeys(interesting + ["", "--- tail ---", ""] + tail))
                   parts.append(f"### {name}\n```\n{chunk[-14000:]}\n```")
 
