@@ -394,7 +394,22 @@ object ValidationStudies {
             val bin = (ms / binWidthMs).toInt()
             grouped.getOrPut(bin) { ArrayList() }.add(frame)
         }
-        val bins = grouped.entries.sortedBy { it.key }.map { (binIndex, list) ->
+        // Report every bin from zero to the largest observed separation: empty bins are the
+        // honest statement "no frames were recorded in this regime".
+        val maxBin = grouped.keys.maxOrNull() ?: 0
+        val bins = (0..maxBin).map { binIndex ->
+            val list = grouped[binIndex] ?: emptyList()
+            if (list.isEmpty()) {
+                return@map SeparationBin(
+                    lowerMs = binIndex * binWidthMs,
+                    upperMs = (binIndex + 1) * binWidthMs,
+                    frames = 0,
+                    reliableFraction = Double.NaN,
+                    meanReprojectionPx = Double.NaN,
+                    meanValidLandmarks = Double.NaN,
+                    invalidGeometryFraction = Double.NaN,
+                )
+            }
             val residuals = list.mapNotNull { frame ->
                 val valid = frame.landmarks.filter { it.isValid }
                 if (valid.isEmpty()) null else valid.mapNotNull { l ->

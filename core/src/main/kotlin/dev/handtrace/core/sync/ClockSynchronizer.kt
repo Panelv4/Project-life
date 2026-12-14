@@ -111,6 +111,10 @@ class ClockSynchronizer(
 
     /** Adds a sample; returns false when the sample is obviously unusable. */
     fun addSample(sample: ClockSample): Boolean {
+        // A server that claims to have replied before it received the request is not merely slow,
+        // it is corrupt (or the timestamps were mangled): such an exchange cannot constrain the
+        // offset at all, so it is refused instead of widening the uncertainty bound.
+        if (sample.t2ServerNs < sample.t1ServerNs) return false
         if (sample.roundTripNs < 0) return false
         if (sample.roundTripNs > 2_000_000_000L) return false
         samples.addLast(sample)

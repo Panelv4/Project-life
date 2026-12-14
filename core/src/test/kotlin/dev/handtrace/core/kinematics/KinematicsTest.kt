@@ -208,10 +208,12 @@ class KinematicsTest {
     fun angularVelocityIsComputedForAvailableJoints() {
         val analyzer = MotionAnalyzer()
         val straight = straightFingerPoints()
+        // PIP at (0,-120,30) gives the MCP->PIP bone (0,30,-30); placing the DIP so that the
+        // PIP->DIP bone is exactly perpendicular to it makes the PIP flexion change exactly 90°.
         val bent = straight + mapOf(
             HandLandmarks.INDEX_PIP to Vec3(0.0, -120.0, 30.0),
-            HandLandmarks.INDEX_DIP to Vec3(0.0, -130.0, 70.0),
-            HandLandmarks.INDEX_TIP to Vec3(0.0, -130.0, 95.0),
+            HandLandmarks.INDEX_DIP to Vec3(0.0, -90.0, 60.0),
+            HandLandmarks.INDEX_TIP to Vec3(0.0, -80.0, 90.0),
         )
         val r1 = reconstructionOf(straight, 1_000_000_000L)
         val r2 = reconstructionOf(bent, 1_100_000_000L)
@@ -221,8 +223,8 @@ class KinematicsTest {
         val motion = analyzer.update(r2, a2)
         val key = "index.pip"
         assertTrue("missing angular velocity for $key", motion.jointAngularVelocities.containsKey(key))
-        // 90 degrees over 100 ms => 900 deg/s.
-        assertEquals(900.0, abs(motion.jointAngularVelocities[key]!!), 60.0)
+        // 90 degrees of flexion over 100 ms => 900 deg/s.
+        assertEquals(900.0, abs(motion.jointAngularVelocities[key]!!), 1.0)
     }
 
     private fun reconstructionOf(points: Map<Int, Vec3>, timestampNs: Long): HandReconstruction {
