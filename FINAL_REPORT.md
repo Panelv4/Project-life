@@ -19,7 +19,7 @@ states plainly where verification was impossible in this environment.
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
 | Automated tests | 260 (256 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
-| Latest green run | GitHub Actions run `49268809989` (commit `1672c82`) |
+| Latest green run | GitHub Actions run `49270440301` (commit `37bfee6`) |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
 | Bundled model | `app/src/main/assets/hand_landmarker.task`, 7,819,105 B, sha256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
@@ -407,7 +407,7 @@ engine (it consumes events), and the renderer receives primitive lists rather th
 
 ### 9.2 Automated test report
 
-**259 tests, all green** in run `49268809989` (commit `1672c82`): 255 in `:core`, 4 in `:app`. The 154
+**260 tests, all green** in run `49270440301` (commit `37bfee6`): 256 in `:core`, 4 in `:app`. The 154
 pre-existing tests are unchanged — none was weakened, skipped or removed.
 
 New suites (107 tests) and what each one actually proves:
@@ -423,7 +423,7 @@ New suites (107 tests) and what each one actually proves:
 | `manipulation/ManipulationControllerTest` | 16 | grab does not move the object, hand motion followed with the grabbed point held, release leaves the object in place, rotation from a hand twist (clamped to 12°/frame), tremor below the deadzone does nothing, resize from pinch opening (rate limited), scale limits, bounds, minimum spacing, fast hand rejected, pressable-only objects not grabbable, single-frame jump drops the grab, hand loss releases |
 | `environment/VirtualEnvironmentTest` | 10 | standard scene contents, virtual button emits its command, press selects an object, fingertip distances for indicators, a custom tool needs no engine change, grab/move/release through the environment, tracking loss cancels presses and grabs, identical input produces identical events (determinism/replay), simultaneous touches independent, reset |
 | `visual/ScenePreviewTest` | 1 | projects the real key and button geometry with a scripted hand pose and writes `docs/assets/scene-preview.svg`, labelled inside the file as synthetic — the only image in the repository, and it cannot drift from the code |
-| `benchmark/InteractionBenchmark` | 3 | the interaction path costs 0.095 ms mean per frame on the CI runner (§9.3); probing the whole 18-object scene costs 0.0039 ms per frame |
+| `benchmark/InteractionBenchmark` | 3 | the interaction path costs 0.13 ms mean per frame on the CI runner (§9.3); probing the whole 18-object scene costs 0.0027 ms per frame |
 
 Separated by kind, as required:
 
@@ -434,17 +434,20 @@ Separated by kind, as required:
 
 ### 9.3 Performance benchmark (logic only, honestly labelled)
 
-Measured by `InteractionBenchmark` on the GitHub Actions runner of run `49268809989` (4 vCPU, OpenJDK
+Measured by `InteractionBenchmark` on the GitHub Actions runner of run `49270440301` (4 vCPU, OpenJDK
 17.0.21.1, Linux amd64), 1200 frames at 16 ms with five fingertips against 18 pressable objects:
 
 | Metric | Value |
 |---|---|
-| mean scene+engine+dispatch update | **0.095 ms** (95 µs) |
-| p50 / p95 | 0.037 / 0.075 ms |
-| max (JIT/GC outlier) | 7.12 ms |
-| single-thread capacity | ~10 500 updates/s |
+| mean scene+engine+dispatch update | **0.126 ms** (126 µs) |
+| p50 / p95 | 0.091 / 0.131 ms |
+| max (JIT/GC outlier) | 6.31 ms |
+| single-thread capacity | ~8 000 updates/s |
 | presses performed | 150 in 19.2 s |
-| collision probes, 5 fingers × 18 objects | 0.0039 ms |
+| collision probes, 5 fingers × 18 objects | 0.0027 ms |
+
+Shared-runner variance is real: the same harness measured 0.095 ms mean and 10 497 updates/s on an earlier
+run of the same code (`1672c82`). Read these as order-of-magnitude figures, not as a specification.
 
 **Not included**: camera capture, MediaPipe inference, stereo reconstruction, GL rendering, audio output,
 Bluetooth/USB audio routing. Those are device measurements and none exists yet. The app measures them at

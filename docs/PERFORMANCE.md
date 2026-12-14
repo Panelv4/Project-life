@@ -74,7 +74,7 @@ yet", and the code never substitutes a made-up default.
 `core/src/test/.../benchmark/InteractionBenchmark.kt` drives the standard environment with a scripted
 five-finger pattern (1200 frames at 16 ms after a 200-frame warm-up) and reports the distribution of the
 per-frame update time plus the raw cost of probing every object. It runs in CI on every build; the numbers
-below are from run `49268809989` (commit `1672c82`), printed by the harness itself:
+below are from run `49270440301` (commit `37bfee6`), printed by the harness itself:
 
 ```
 jvm        : OpenJDK 64-Bit Server VM 17.0.21.1
@@ -82,13 +82,16 @@ os         : Linux amd64
 cpus       : 4
 objects    : 18 (18 pressable)
 frames     : 1200 at 16 ms, 5 fingertips
-mean update: 0.095 ms  (95 us)
-p50 / p95  : 0.037 / 0.075 ms
-max update : 7.120 ms (includes JIT/GC outliers)
-capacity   : 10497 updates/s on one thread (logic only)
+mean update: 0.126 ms (126 us)
+p50 / p95  : 0.091 / 0.131 ms
+max update : 6.306 ms (includes JIT/GC outliers)
+capacity   : 7966 updates/s on one thread (logic only)
 presses    : 150 in 19.2 s
-scene probe: 0.0039 ms for 5 fingers x 18 objects
+scene probe: 0.0027 ms for 5 fingers x 18 objects
 ```
+
+Two runs of the same code differ by ~30 % (an earlier run measured 0.095 ms mean and 10 497 updates/s);
+a shared CI runner is not a benchmark machine, so treat the figures as order-of-magnitude.
 
 What this does **not** include: camera capture, MediaPipe inference, stereo reconstruction, GL rendering
 and audio output. It is the cost of the layer this release added, on a shared CI runner, and nothing more.
