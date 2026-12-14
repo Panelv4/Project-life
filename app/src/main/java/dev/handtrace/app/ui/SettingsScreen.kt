@@ -112,8 +112,9 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    "Changing resolution or lens invalidates the active calibration: intrinsics depend on both. " +
-                        "Changing them also changes the camera fingerprint stored with the calibration.",
+                    "Resolution and lens changes take effect when the role is restarted (exit and re-enter MASTER/SECONDARY). " +
+                        "They also invalidate the active calibration: intrinsics depend on both, and the stored camera " +
+                        "fingerprint will no longer match.",
                     style = MaterialTheme.typography.labelSmall,
                     color = HandTraceAmber,
                 )
