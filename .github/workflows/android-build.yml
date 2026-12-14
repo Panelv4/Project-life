@@ -32,7 +32,7 @@ jobs:
       - name: Core unit tests and debug compile (continued on error)
         run: |
           set -o pipefail
-          gradle :core:test :app:assembleDebug --no-daemon --continue --stacktrace 2>&1 | tee /tmp/build.log
+          gradle :core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon --continue --stacktrace 2>&1 | tee /tmp/build.log
 
       - name: Report which tasks failed
         if: failure()
@@ -105,7 +105,7 @@ jobs:
 
           # JUnit XML failure messages: the assertion text is what makes a fix possible.
           failures = []
-          for results in pathlib.Path("core/build/test-results").glob("**/*.xml"):
+          for results in list(pathlib.Path("core/build/test-results").glob("**/*.xml")) + list(pathlib.Path("app/build/test-results").glob("**/*.xml")):
               text = results.read_text(errors="replace")
               for match in re.finditer(r'<testcase name="([^"]*)"[^>]*>\s*<failure[^>]*message="([^"]*)"', text):
                   failures.append(f"{match.group(1)}: {html.unescape(match.group(2))[:500]}")
