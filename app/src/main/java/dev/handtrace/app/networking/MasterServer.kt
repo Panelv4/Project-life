@@ -63,7 +63,7 @@ class MasterServer(
     }
 
     private var server: ServerImpl? = null
-    private val connections = ConcurrentHashMap<WebSocket, Connection>()
+    private val clients = ConcurrentHashMap<WebSocket, Connection>()
     private var sequenceCounter = 0L
     private val codec = PacketCodec()
 
@@ -94,19 +94,19 @@ class MasterServer(
         isRunning = false
         runCatching { impl.stop(1000) }
         server = null
-        connections.clear()
+        clients.clear()
     }
 
-    fun connectedDeviceId(): String? = connections.values.firstOrNull { it.deviceId != null }?.deviceId
+    fun connectedDeviceId(): String? = clients.values.firstOrNull { it.deviceId != null }?.deviceId
 
-    fun connectedPeerName(): String? = connections.values.firstOrNull()?.deviceName?.ifBlank { null }
+    fun connectedPeerName(): String? = clients.values.firstOrNull()?.deviceName?.ifBlank { null }
 
-    fun isClientConnected(): Boolean = connections.values.any { it.deviceId != null }
+    fun isClientConnected(): Boolean = clients.values.any { it.deviceId != null }
 
     fun send(packet: Packet, toDeviceId: String? = null): Boolean {
         val encoded = runCatching { codec.encode(packet) }.getOrNull() ?: return false
         var sent = false
-        for ((socket, connection) in connections) {
+        for ((socket, connection) in clients) {
             if (toDeviceId != null && connection.deviceId != toDeviceId) continue
             if (connection.deviceId == null) continue
             runCatching { socket.send(encoded) }.onSuccess { sent = true }
@@ -143,12 +143,12 @@ class MasterServer(
     private inner class ServerImpl(address: InetSocketAddress) : WebSocketServer(address) {
 
         override fun onOpen(conn: WebSocket, handshake: ClientHandshake) {
-            connections[conn] = Connection(conn, conn.remoteSocketAddress?.address?.hostAddress ?: "unknown")
+            clients[conn] = Connection(conn, conn.remoteSocketAddress?.address?.hostAddress ?: "unknown")
             listener?.onDiagnostic("client connected from ${conn.remoteSocketAddress?.address?.hostAddress}")
         }
 
         override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) {
-            val removed: Connection? = connections.remove(conn)
+            val removed: Connection? = clients.remove(conn)
             val id: String? = removed?.deviceId
             if (id != null) {
                 listener?.onClientDisconnected(id, reason.ifBlank { "closed ($code)" })
@@ -158,7 +158,7 @@ class MasterServer(
         }
 
         override fun onMessage(conn: WebSocket, message: String) {
-            val active: Connection? = connections.get(conn)
+            val active: Connection? = clients.get(conn)
             if (active == null) {
                 listener?.onDiagnostic("message from an unknown connection was dropped")
                 return
