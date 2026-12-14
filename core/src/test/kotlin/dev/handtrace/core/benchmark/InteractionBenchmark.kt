@@ -83,10 +83,12 @@ class InteractionBenchmark {
         }
 
         samples.sort()
-        val mean = samples.average()
-        val p50 = samples[samples.size / 2] / 1000.0
-        val p95 = samples[(samples.size * 95) / 100] / 1000.0
-        val max = samples.last() / 1000.0
+        // Samples are nanoseconds; everything printed below is milliseconds.
+        val meanNs = samples.average()
+        val meanMs = meanNs / 1e6
+        val p50Ms = samples[samples.size / 2] / 1e6
+        val p95Ms = samples[(samples.size * 95) / 100] / 1e6
+        val maxMs = samples.last() / 1e6
         val sceneProbe = measureSceneProbe(environment)
 
         val report = buildString {
@@ -97,10 +99,10 @@ class InteractionBenchmark {
             appendLine("cpus       : ${Runtime.getRuntime().availableProcessors()}")
             appendLine("objects    : ${environment.scene.size} (${environment.scene.pressable().size} pressable)")
             appendLine("frames     : $frames at $stepMs ms, 5 fingertips")
-            appendLine("mean update: ${"%.3f".format(Locale.ROOT, mean / 1000.0)} ms")
-            appendLine("p50 / p95  : ${"%.3f".format(Locale.ROOT, p50)} / ${"%.3f".format(Locale.ROOT, p95)} ms")
-            appendLine("max update : ${"%.3f".format(Locale.ROOT, max)} ms")
-            appendLine("capacity   : ${"%.0f".format(Locale.ROOT, 1000.0 / (mean / 1000.0))} updates/s (single core, logic only)")
+            appendLine("mean update: ${"%.3f".format(Locale.ROOT, meanMs)} ms  (${"%.0f".format(Locale.ROOT, meanNs / 1000.0)} us)")
+            appendLine("p50 / p95  : ${"%.3f".format(Locale.ROOT, p50Ms)} / ${"%.3f".format(Locale.ROOT, p95Ms)} ms")
+            appendLine("max update : ${"%.3f".format(Locale.ROOT, maxMs)} ms (includes JIT/GC outliers)")
+            appendLine("capacity   : ${"%.0f".format(Locale.ROOT, 1e9 / meanNs)} updates/s on one thread (logic only)")
             appendLine("presses    : $presses in ${frames * stepMs / 1000.0} s")
             appendLine("scene probe: ${"%.4f".format(Locale.ROOT, sceneProbe)} ms for 5 fingers x ${environment.scene.size} objects")
             appendLine("note       : camera, inference, reconstruction, GL and audio are NOT included;")
@@ -111,7 +113,7 @@ class InteractionBenchmark {
 
         // The assertion is deliberately loose: it catches algorithmic regressions (an accidental
         // per-frame allocation storm or an O(n²) probe), not machine noise.
-        assertTrue("mean update ${mean / 1000.0} ms should stay far below one frame budget", mean / 1e6 < 8.0)
+        assertTrue("mean update $meanMs ms should stay far below one frame budget", meanMs < 8.0)
         assertTrue("the pattern actually played notes", presses > 40)
         assertTrue(piano.objects().isNotEmpty())
     }

@@ -257,7 +257,7 @@ class PianoTest {
         assertTrue("grace window keeps the note", noteOffs().isEmpty())
         harness.hold(30)
         assertEquals(1, noteOffs().size)
-        assertEquals(1, noteOffs().first().midi)
+        assertEquals("the released note is B4 (MIDI 71)", 71, noteOffs().first().midi)
     }
 
     @Test
