@@ -1,0 +1,120 @@
+name: Android CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  build:
+    name: Build, test, package
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Core unit tests and debug compile (continued on error)
+        run: |
+          set -o pipefail
+          gradle :core:test :app:assembleDebug --no-daemon --continue --stacktrace 2>&1 | tee /tmp/build.log
+
+      - name: Report which tasks failed
+        if: failure()
+        run: |
+          echo "--- failed tasks ---"
+          grep -E "^> Task .*FAILED|^e: " /tmp/build.log | head -80 || true
+
+      - name: Verify debug APK
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          test -s "$APK"
+          echo "APK size: $(stat -c%s "$APK") bytes"
+          sha256sum "$APK" | tee apk-sha256.txt
+
+      - name: Assemble release APK (unsigned debug-signed config)
+        run: |
+          set -o pipefail
+          gradle :app:assembleRelease --no-daemon 2>&1 | tee /tmp/release.log
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HandTrace-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            core/build/reports/tests/**
+            core/build/test-results/**
+            app/build/reports/**
+          if-no-files-found: ignore
+
+      - name: Publish failure diagnostics
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, urllib.request
+
+          repo = os.environ["REPO"]
+          token = os.environ["GH_TOKEN"]
+          run_url = os.environ["RUN_URL"]
+          sha = os.environ["COMMIT_SHA"][:8]
+
+          parts = []
+          for name in ("build.log", "release.log"):
+              path = pathlib.Path("/tmp") / name
+              if path.exists():
+                  text = path.read_text(errors="replace")
+                  lines = text.splitlines()
+                  # keep the tail, plus every compiler/test error line
+                  interesting = [l for l in lines if any(k in l for k in ("error:", "e: ", "FAILED", "failure:", "Caused by", "Execution failed", "> Task", "AssertionError", "expected:"))]
+                  tail = lines[-60:]
+                  chunk = "\n".join(dict.fromkeys(interesting + ["", "--- tail ---", ""] + tail))
+                  parts.append(f"### {name}\n```\n{chunk[-14000:]}\n```")
+
+          body = f"Build failure on commit `{sha}` — {run_url}\n\n" + "\n\n".join(parts)
+          body = body[:60000]
+          data = json.dumps({"body": body}).encode()
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/issues/1/comments",
+              data=data,
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "Content-Type": "application/json",
+              },
+          )
+          try:
+              urllib.request.urlopen(req, timeout=30).read()
+              print("diagnostics published")
+          except Exception as exc:  # noqa: BLE001
+              print("could not publish diagnostics:", exc)
+          PY
