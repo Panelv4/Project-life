@@ -31,7 +31,7 @@ object SymmetricEigen {
             return vectors[best]
         }
 
-        fun smallestVector(): DoubleArray = vectorNearest(values.min())
+        fun smallestVector(): DoubleArray = vectorNearest(values.minOrNull() ?: 0.0)
     }
 
     /**

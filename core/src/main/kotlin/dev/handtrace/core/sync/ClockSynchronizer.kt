@@ -128,7 +128,7 @@ class ClockSynchronizer(
         }
 
         val minRtt = fresh.minOf { it.roundTripNs }
-        val rttCeiling = max(minRtt * outlierRttFactor, minRtt + outlierRttSlackNs).toLong()
+        val rttCeiling = max((minRtt * outlierRttFactor).toLong(), minRtt + outlierRttSlackNs)
         val accepted = fresh.filter { it.roundTripNs <= rttCeiling }.ifEmpty { fresh }
 
         val reference = accepted.minOf { it.midpointClientNs }

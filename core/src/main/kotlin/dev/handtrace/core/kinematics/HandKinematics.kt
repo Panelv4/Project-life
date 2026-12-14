@@ -156,7 +156,11 @@ class MotionAnalyzer(private val maxGapNs: Long = 400_000_000L) {
         timestampNs: Long = reconstruction.primaryTimelineNs,
     ): FrameMotion {
         val points = reconstruction.validPoints
-        val fingertips = HandLandmarks.TIPS.mapNotNull { points[it]?.let { p -> it to p } }.toMap()
+        val fingertips = HashMap<Int, Vec3>()
+        for (tipIndex in HandLandmarks.TIPS) {
+            val tip = points[tipIndex] ?: continue
+            fingertips[tipIndex] = tip
+        }
 
         val span = computeSpan(points)
         val palmWidth = points[HandLandmarks.INDEX_MCP]?.let { a ->
@@ -185,7 +189,7 @@ class MotionAnalyzer(private val maxGapNs: Long = 400_000_000L) {
                 speeds[index] = v.norm()
             }
             wristSpeed = speeds[HandLandmarks.WRIST] ?: Double.NaN
-            val tipSpeeds = HandLandmarks.TIPS.mapNotNull { speeds[it] }
+            val tipSpeeds = HandLandmarks.TIPS.toList().mapNotNull { speeds[it] }
             if (tipSpeeds.isNotEmpty()) meanTipSpeed = tipSpeeds.average()
 
             for (angle in joints) {

@@ -116,6 +116,14 @@ class Mat3 private constructor(val e: DoubleArray) {
         return Mat3(r)
     }
 
+    operator fun minus(o: Mat3): Mat3 {
+        val r = DoubleArray(9)
+        for (i in 0 until 9) r[i] = e[i] - o.e[i]
+        return Mat3(r)
+    }
+
+    operator fun times(s: Double): Mat3 = Mat3(DoubleArray(9) { e[it] * s })
+
     fun transpose(): Mat3 = Mat3(
         doubleArrayOf(
             e[0], e[3], e[6],

@@ -20,7 +20,9 @@ class RollingStat(val capacity: Int = 240) {
 
     fun snapshot(): Snapshot {
         if (count == 0) return Snapshot.EMPTY
-        val copy = DoubleArray(count) { values[if (next - count + it >= 0) (next - count + it) % capacity else (next - count + it + capacity) % capacity] }
+        // The statistics below are order independent, so only the occupied slots matter: when the
+        // buffer has wrapped every slot is valid, otherwise slots [0, count) are.
+        val copy = DoubleArray(count) { values[it] }
         copy.sort()
         val mean = copy.sum() / copy.size
         val variance = copy.sumOf { (it - mean) * (it - mean) } / copy.size

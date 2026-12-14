@@ -134,7 +134,7 @@ object ValidationStudies {
             rmsErrorMm = Stats.rms(checks.map { it.errorMm }),
             meanRelativeErrorPercent = if (checks.isEmpty()) Double.NaN
             else checks.mapNotNull { it.relativeErrorPercent.takeIf { v -> v.isFinite() } }.average(),
-            samples = checks.sumOf { 1 },
+            samples = checks.size,
         )
     }
 
@@ -165,7 +165,7 @@ object ValidationStudies {
             }
         }
         val ranges = buckets.map { (key, values) ->
-            AngleRange(key, values.min(), values.max(), values.size)
+            AngleRange(key, values.minOrNull() ?: Double.NaN, values.maxOrNull() ?: Double.NaN, values.size)
         }
         return ArticulationReport(ranges, frames.size)
     }
@@ -268,7 +268,7 @@ object ValidationStudies {
             repetitions = usable.size,
             normalizedSamples = resample,
             meanDeviationMm = deviations.average(),
-            maxDeviationMm = deviations.max(),
+            maxDeviationMm = deviations.maxOrNull() ?: Double.NaN,
             perRepetitionRmsMm = perRunRms,
             meanTrajectoryLengthMm = lengths.average(),
         )
