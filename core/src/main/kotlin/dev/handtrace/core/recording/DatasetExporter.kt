@@ -1,7 +1,9 @@
 package dev.handtrace.core.recording
 
 import dev.handtrace.core.model.HandLandmarks
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
 import java.io.File
 
 /**
@@ -19,8 +21,11 @@ import java.io.File
  */
 object DatasetExporter {
 
+    @OptIn(ExperimentalSerializationApi::class)
     val json: Json = Json {
         prettyPrint = true
+        // Documented dataset schema is snake_case; Kotlin property names stay idiomatic.
+        namingStrategy = JsonNamingStrategy.SnakeCase
         encodeDefaults = true
         explicitNulls = false
         ignoreUnknownKeys = true

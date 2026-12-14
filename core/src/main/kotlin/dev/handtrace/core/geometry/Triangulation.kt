@@ -24,8 +24,13 @@ data class TriangulationThresholds(
     val minRayAngleDeg: Double = 2.0,
     /** Maximum reprojection RMS in pixels over both cameras. */
     val maxReprojectionPx: Double = 12.0,
-    /** Ratio sigma_min / sigma_secondSmallest of the DLT design matrix. */
-    val minConditionRatio: Double = 5e-4,
+    /**
+     * Minimum ratio between the second-smallest and the largest singular value of the DLT design
+     * matrix. The smallest singular value is expected to vanish for any correspondence (that is
+     * what the DLT solves for), so it carries no information; the ratio below 1e-6 means the
+     * remaining system no longer determines a 3D point (e.g. two co-located cameras).
+     */
+    val minConditionRatio: Double = 1e-6,
     val minDepthMm: Double = 20.0,
     val maxDepthMm: Double = 6000.0,
     /** Distance from the midpoint of the baseline; a hand is never 3 m away in this rig. */
@@ -124,9 +129,12 @@ object Triangulation {
 
         val eigen = SymmetricEigen.decompose(ata, 4)
         val sorted = eigen.values.sorted()
-        val smallest = sorted[0]
-        val second = sorted[1]
-        val conditionRatio = if (second > 0.0) sqrt(abs(smallest) / second) else 0.0
+        // One eigenvalue is ~0 for an exact correspondence (that is the whole point of the DLT),
+        // so it must never be used as a conditioning measure. What matters is whether the *rest*
+        // of the system still spans 3D: the second-smallest singular value relative to the largest.
+        val secondSmallest = sorted[1].coerceAtLeast(0.0)
+        val largest = sorted[3].coerceAtLeast(1e-300)
+        val conditionRatio = sqrt(secondSmallest / largest)
         val vector = eigen.smallestVector()
 
         val w = vector[3]
@@ -168,7 +176,7 @@ object Triangulation {
             depth1 > thresholds.maxDepthMm || depth2 > thresholds.maxDepthMm -> TriangulationFailure.OUT_OF_RANGE
             range > thresholds.maxRangeMm -> TriangulationFailure.OUT_OF_RANGE
             rayAngleDeg.isNaN() || rayAngleDeg < thresholds.minRayAngleDeg -> TriangulationFailure.DEGENERATE_RAYS
-            conditionRatio < thresholds.minConditionRatio -> TriangulationFailure.ILL_CONDITIONED
+            !conditionRatio.isFinite() || conditionRatio < thresholds.minConditionRatio -> TriangulationFailure.ILL_CONDITIONED
             rms > thresholds.maxReprojectionPx -> TriangulationFailure.REPROJECTION_TOO_LARGE
             else -> TriangulationFailure.NONE
         }
@@ -234,10 +242,11 @@ object Epipolar {
     ): Double {
         val x1 = Vec3(idealPixel1.x, idealPixel1.y, 1.0)
         val x2 = Vec3(idealPixel2.x, idealPixel2.y, 1.0)
-        val fx2 = f * x2
-        val ftx1 = f.transpose() * x1
-        val algebraic = x1.dot(fx2)
-        val denom = fx2.x * fx2.x + fx2.y * fx2.y + ftx1.x * ftx1.x + ftx1.y * ftx1.y
+        // F maps a point in camera 1 to a line in camera 2, i.e. x2^T F x1 = 0.
+        val fx1 = f * x1
+        val ftx2 = f.transpose() * x2
+        val algebraic = x2.dot(fx1)
+        val denom = fx1.x * fx1.x + fx1.y * fx1.y + ftx2.x * ftx2.x + ftx2.y * ftx2.y
         if (!algebraic.isFinite() || denom < 1e-20) return Double.NaN
         return abs(algebraic) / sqrt(denom)
     }
