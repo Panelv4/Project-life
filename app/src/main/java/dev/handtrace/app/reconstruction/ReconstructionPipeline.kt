@@ -52,11 +52,11 @@ class ReconstructionPipeline(private val primaryDeviceId: String) {
     private val timeline = CommonTimeline()
     private var geometry: StereoGeometry? = null
     private var reconstructor: StereoReconstructor? = null
-    private var pairer = StereoPairer(pairingPolicy)
+    private var pairer = StereoPairer(PairingPolicy())
 
     private val jointCalculator = JointAngleCalculator()
     private val motionAnalyzer = MotionAnalyzer()
-    private val filter = HandMotionFilter(filterSettings)
+    private val filter = HandMotionFilter(FilterSettings())
 
     var pairingPolicy: PairingPolicy = PairingPolicy()
         private set

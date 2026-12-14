@@ -148,8 +148,8 @@ class MasterServer(
         }
 
         override fun onClose(conn: WebSocket, code: Int, reason: String, remote: Boolean) {
-            val connection = connections.remove(conn)
-            val id = connection?.deviceId
+            val removed: Connection? = connections.remove(conn)
+            val id: String? = removed?.deviceId
             if (id != null) {
                 listener?.onClientDisconnected(id, reason.ifBlank { "closed ($code)" })
             } else {
@@ -158,13 +158,17 @@ class MasterServer(
         }
 
         override fun onMessage(conn: WebSocket, message: String) {
-            val connection = connections[conn] ?: return
-            when (val decoded = codec.decode(message)) {
-                is DecodeResult.Rejected -> {
-                    connection.messagesRejected++
-                    listener?.onDiagnostic("rejected message: ${decoded.reason}")
-                }
-                is DecodeResult.Ok -> handle(conn, connection, decoded.packet)
+            val active: Connection? = connections.get(conn)
+            if (active == null) {
+                listener?.onDiagnostic("message from an unknown connection was dropped")
+                return
+            }
+            val decoded: DecodeResult = codec.decode(message)
+            if (decoded is DecodeResult.Rejected) {
+                active.messagesRejected += 1
+                listener?.onDiagnostic("rejected message: ${decoded.reason}")
+            } else if (decoded is DecodeResult.Ok) {
+                handle(conn, active, decoded.packet)
             }
         }
 

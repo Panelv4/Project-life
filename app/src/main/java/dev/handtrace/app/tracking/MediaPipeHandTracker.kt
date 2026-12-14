@@ -190,7 +190,7 @@ class MediaPipeHandTracker(private val context: Context) {
                 index = index,
                 xNorm = x,
                 yNorm = y,
-                confidence = confidence.coerceIn(0.0, 1.0),
+                confidence = confidence.toDouble().coerceIn(0.0, 1.0),
                 presence = presence,
                 visibility = visibility,
                 monocularDepth = z,

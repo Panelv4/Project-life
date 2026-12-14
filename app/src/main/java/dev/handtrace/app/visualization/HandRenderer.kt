@@ -7,7 +7,6 @@ import dev.handtrace.core.math.Vec3
 import dev.handtrace.core.model.HandLandmarks
 import dev.handtrace.core.model.LandmarkValidity
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
@@ -54,7 +53,7 @@ class HandRenderer : GLSurfaceView.Renderer {
     private val center = FloatArray(3)
     private val up = FloatArray(3)
 
-    private val vertexBuffer: FloatBuffer = FloatBuffer.allocate(MAX_VERTICES * 3).apply { order(ByteOrder.nativeOrder()) }
+    private val vertexBuffer: FloatBuffer = ByteBuffer.allocateDirect(MAX_VERTICES * 3 * 4).asFloatBuffer()
     private var viewportWidth = 1
     private var viewportHeight = 1
 
@@ -90,12 +89,12 @@ class HandRenderer : GLSurfaceView.Renderer {
         val centroid = centroid(current.points)
         val yawRad = Math.toRadians(yawDeg.toDouble()).toFloat()
         val pitchRad = Math.toRadians(pitchDeg.toDouble()).toFloat()
-        eye[0] = centroid.x + distanceMm * kotlin.math.cos(pitchRad) * kotlin.math.sin(yawRad)
-        eye[1] = centroid.y + distanceMm * kotlin.math.sin(pitchRad)
-        eye[2] = centroid.z + distanceMm * kotlin.math.cos(pitchRad) * kotlin.math.cos(yawRad)
-        center[0] = centroid.x
-        center[1] = centroid.y
-        center[2] = centroid.z
+        eye[0] = (centroid.x + distanceMm * kotlin.math.cos(pitchRad) * kotlin.math.sin(yawRad)).toFloat()
+        eye[1] = (centroid.y + distanceMm * kotlin.math.sin(pitchRad)).toFloat()
+        eye[2] = (centroid.z + distanceMm * kotlin.math.cos(pitchRad) * kotlin.math.cos(yawRad)).toFloat()
+        center[0] = centroid.x.toFloat()
+        center[1] = centroid.y.toFloat()
+        center[2] = centroid.z.toFloat()
         up[0] = 0f
         up[1] = 1f
         up[2] = 0f
@@ -113,10 +112,13 @@ class HandRenderer : GLSurfaceView.Renderer {
 
     private fun drawAxes(origin: Vec3) {
         val scale = 60f
+        val ox = origin.x.toFloat()
+        val oy = origin.y.toFloat()
+        val oz = origin.z.toFloat()
         val axes = floatArrayOf(
-            origin.x, origin.y, origin.z, origin.x + scale, origin.y, origin.z,
-            origin.x, origin.y, origin.z, origin.x, origin.y + scale, origin.z,
-            origin.x, origin.y, origin.z, origin.x, origin.y, origin.z + scale,
+            ox, oy, oz, ox + scale, oy, oz,
+            ox, oy, oz, ox, oy + scale, oz,
+            ox, oy, oz, ox, oy, oz + scale,
         )
         GLES20.glLineWidth(2f)
         for (axis in 0 until 3) {
