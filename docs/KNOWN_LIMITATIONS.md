@@ -123,8 +123,9 @@ a property of the design or the platform, not a bug being hidden.
     relative motion) still works while absolute placement can be off by several centimetres.
 27. **A rotated palm inflates the estimate.** Foreshortening only ever shortens an apparent palm span, and a
     short span implies a far hand. One rotated palm axis is compensated by taking the smaller of the two palm
-    estimates; both axes rotated together is not compensable and inflates depth by up to ~40 %. Mitigation:
-    keep the palm roughly facing the camera. `MonocularReconstructionTest` asserts this failure rather than
+    estimates; both axes rotated together is not compensable. Measured: +15 % for yaw 45° then pitch 45°,
+    +26 % the other way round, +46 % at the worst point of a yaw/pitch grid (near edge-on, where the palm is
+    barely visible). Mitigation: keep the palm roughly facing the camera. `MonocularReconstructionTest` asserts this failure rather than
     hiding it.
 28. **Without a calibration the intrinsics are assumed.** A 65° horizontal field of view is a guess. It is
     used only in a path that is already labelled approximate, and the Scene tab shows where the intrinsics

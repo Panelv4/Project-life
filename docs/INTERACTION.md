@@ -236,9 +236,11 @@ being dragged across the room.
 **What it costs.** The palm prior is a prior: a hand 10 % wider than assumed is placed 10 % too far away,
 and every distance *inside* the hand is scaled by the same factor. That is why a press still works — it is
 a relative motion of a few millimetres — while the hand's absolute distance can be wrong by 5 cm or more.
-A doubly rotated palm (both axes foreshortened) inflates the estimate by up to ~40 % and nothing in the
-image can reveal it. These are measured, not guessed: see `MonocularReconstructionTest`, which asserts the
-good cases *and* the two-axis failure case.
+A hand rotated about *both* axes has no escape hatch: yaw 45° then pitch 45° measures +15 %, the other
+order +26 %, and a grid of yaw/pitch up to 90° peaks at +46 % near edge-on, where the palm is barely
+visible anyway. Nothing in the image reveals that inflation, which is exactly why the mode label travels
+with every frame. These numbers are measured, not guessed: `MonocularReconstructionTest` asserts the good
+cases *and* the two-axis case.
 
 **How the app refuses to confuse it with a measurement.**
 

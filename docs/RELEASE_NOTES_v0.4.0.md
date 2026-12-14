@@ -119,5 +119,5 @@ stereo calibration.
 - Intrinsics come from a calibration on the tablet when one exists, otherwise from an assumed 65°
   horizontal field of view — and the Scene tab says which.
 - The honest cost: absolute hand distance can be wrong by several centimetres, and a palm rotated about
-  both axes inflates it further. A press is a relative motion and survives that; a centimetre-perfect
+  both axes inflates the estimate (measured +15 % to +46 % depending on the pose). A press is a relative motion and survives that; a centimetre-perfect
   world position does not. See `INTERACTION.md` §11 and `KNOWN_LIMITATIONS` §26–29.

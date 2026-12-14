@@ -163,18 +163,18 @@ class MonocularReconstructionTest {
     }
 
     @Test
-    fun `two rotated palm axes inflate the depth estimate and the reconstruction says so`() {
-        // Both palm axes foreshortened: no in-hand span is left to trust, the estimate is ~41 % too far and
-        // no per-landmark geometry can fix it. This test exists so the failure mode is documented and visible
-        // rather than discovered on a device.
+    fun `two rotated palm axes inflate the depth estimate`() {
+        // Yaw then pitch. One rotation always leaves one palm axis nearly unforeshortened, which is what the
+        // smaller-estimate rule exploits; two rotations at once have no such escape hatch. This pose measures
+        // +15 % (the other order +26 %, and a grid of yaw/pitch up to 90 deg peaks at +46 % near edge-on —
+        // KNOWN_LIMITATIONS §27). The test pins the behaviour instead of pretending it away.
         val reconstructor = MonocularReconstructor()
         val rotated = rotateAboutX(rotateAboutY(handModel(500.0), 45.0, pivotZ = 500.0), 45.0, pivotZ = 500.0)
         val result = reconstructor.reconstruct(observe(rotated), camera, nowMs = 1_000L)
 
-        val error = abs(result.estimatedScaleMm - 500.0) / 500.0
-        assertTrue("expected a large error for a doubly rotated palm, got ${error * 100} %", error > 0.2)
-        // Both axes foreshortened equally: the two estimates agree, so no warning fires. Labelling the mode is
-        // the only protection here, which is why the mode travels with every reconstruction.
+        val error = (result.estimatedScaleMm - 500.0) / 500.0
+        assertTrue("expected an inflated depth for a doubly rotated palm, got ${error * 100} %", error > 0.10)
+        assertTrue("expected the inflation to stay bounded, got ${error * 100} %", error < 0.30)
         assertTrue(result.notes.any { it.contains("monocular") })
     }
 

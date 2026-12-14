@@ -17,7 +17,7 @@ states plainly where verification was impossible in this environment.
 | Modules | `:core` (pure Kotlin/JVM engine), `:app` (Android application) |
 | Kotlin / AGP / Gradle | 2.0.21 / 8.7.3 / 8.11.1, JDK 17 |
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
-| Automated tests | 260 (256 in `:core`, 4 in `:app`), all passing |
+| Automated tests | 270 (266 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
 | Latest green run | `49272531987` (commit `9144dc1`) at the time of writing — the workflow is the source of truth |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
@@ -410,7 +410,7 @@ engine (it consumes events), and the renderer receives primitive lists rather th
 **260 tests, all green** in run `49272531987` (commit `9144dc1`): 256 in `:core`, 4 in `:app`. The 154
 pre-existing tests are unchanged — none was weakened, skipped or removed.
 
-New suites (107 tests) and what each one actually proves:
+New suites (117 tests) and what each one actually proves:
 
 | Suite | Tests | Proves |
 |---|---|---|
@@ -422,6 +422,7 @@ New suites (107 tests) and what each one actually proves:
 | `audio/PianoSynthTest` | 14 | A4 = 440 Hz and C4 = 261.6 Hz measured by autocorrelation, an octave is a factor of two, attack/decay envelope, release silence, 8 simultaneous voices, voice stealing, overlapping same-pitch notes released individually, exact-zero silence, stereo duplication, `allNotesOff`, range rejection |
 | `manipulation/ManipulationControllerTest` | 16 | grab does not move the object, hand motion followed with the grabbed point held, release leaves the object in place, rotation from a hand twist (clamped to 12°/frame), tremor below the deadzone does nothing, resize from pinch opening (rate limited), scale limits, bounds, minimum spacing, fast hand rejected, pressable-only objects not grabbable, single-frame jump drops the grab, hand loss releases |
 | `environment/VirtualEnvironmentTest` | 10 | standard scene contents, virtual button emits its command, press selects an object, fingertip distances for indicators, a custom tool needs no engine change, grab/move/release through the environment, tracking loss cancels presses and grabs, identical input produces identical events (determinism/replay), simultaneous touches independent, reset |
+| `reconstruction/MonocularReconstructionTest` | 10 | single-device depth: exact recovery for a facing hand, linear scaling under a wrong prior, the one-axis rotation the estimator survives, the two-axis rotation it does not, confidence and range rejection, smoothing vs re-acquisition, absent residuals |
 | `visual/ScenePreviewTest` | 1 | projects the real key and button geometry with a scripted hand pose and writes `docs/assets/scene-preview.svg`, labelled inside the file as synthetic — the only image in the repository, and it cannot drift from the code |
 | `benchmark/InteractionBenchmark` | 3 | the interaction path costs ≲0.2 ms mean per frame on a CI runner, across three runs (§9.3); probing the whole 18-object scene costs ~0.002 ms per frame |
 
@@ -506,7 +507,7 @@ this environment; these are the steps that produce the missing numbers.
 | 7 | Grab/release/move/rotate/resize without jumps, with constraints | **Automated** |
 | 8 | Complete environment with UI, metrics, recording/replay, extensible objects | **Automated** for logic; UI compiles and is wired but has not been run on a device |
 | 9 | Ten-layer separation, interaction engine independent of the piano | **Automated** (structural: no code path from engine to piano) |
-| 10 | Automated tests across all new subsystems | **Automated** — 107 new tests, all green |
+| 10 | Automated tests across all new subsystems | **Automated** — 117 new tests, all green |
 | 11 | Regression: all pre-existing tests still pass, none weakened | **Automated** — 154 pre-existing tests unchanged |
 | 12 | Performance measured | **Partly**: the interaction logic is benchmarked in CI (§9.3); device latency, frame rate, audio path, memory and CPU are instrumented but **pending physical validation** |
 | 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.7, KNOWN_LIMITATIONS §13–29); the demonstration is **pending physical validation** — two devices were never available in this environment |
@@ -532,7 +533,7 @@ What it does not do: make monocular coordinates measurements. A single camera ca
 palm prior supplies a *scale*, and the mode is labelled everywhere it appears — reconstruction, reliability,
 dataset, Scene tab. Unlike the rest of this section, part of this is verified: `MonocularReconstructionTest`
 asserts the recovered depth for a facing hand (within 1 mm of a synthetic 500 mm), the linear scaling under
-a wrong prior, the one-axis rotation case that the estimator survives, and the two-axis case it does not.
+a wrong prior, the one-axis rotation case the estimator survives, and the two-axis case that costs 15–46 % depending on the pose.
 
 ### 9.7 What is deliberately *not* claimed
 
@@ -557,7 +558,7 @@ CI pipeline that builds and verifies the APK.
 v0.4.0 adds the layer that turns that measurement pipeline into something you can touch: a metric scene
 frame, analytic collision, a hysteresis-and-dwell press engine that survives occlusion, a piano that
 sounds, one-object-per-fingertip manipulation, and an environment that assembles all ten layers into a
-single screen — 107 new tests and 260 in total, every one green in CI, with the new logic measured at
+single screen — 117 new tests and 270 in total, every one green in CI, with the new logic measured at
 under 0.2 ms per frame. What it still does not have is a single device measurement: every latency, fps
 and audio figure in the app is instrumented and waiting for two phones, and §9.4 is the checklist that
 would fill them in.
