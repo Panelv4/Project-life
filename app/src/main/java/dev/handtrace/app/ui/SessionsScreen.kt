@@ -34,9 +34,7 @@ import dev.handtrace.app.data.SessionEntity
 import dev.handtrace.app.data.SessionRepository
 import dev.handtrace.app.visualization.HandVisualization
 import dev.handtrace.app.visualization.HandVisualizationView
-import dev.handtrace.app.visualization.RenderFrame
-import dev.handtrace.core.math.Vec3
-import dev.handtrace.core.model.LandmarkValidity
+import dev.handtrace.app.visualization.PlaybackMapper
 import dev.handtrace.core.recording.FrameRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -148,17 +146,7 @@ private fun PlaybackOverlay(repository: SessionRepository, session: SessionEntit
     LaunchedEffect(list, playing, filtered, index, viewHolder.value) {
         val view = viewHolder.value ?: return@LaunchedEffect
         val current = list?.getOrNull(index) ?: return@LaunchedEffect
-        val points = if (filtered) {
-            current.filtered.associate { it.id to Vec3(it.xMm, it.yMm, it.zMm) }
-        } else {
-            current.landmarks.filter { it.isValid }.associate {
-                it.id to Vec3(it.xMm ?: 0.0, it.yMm ?: 0.0, it.zMm ?: 0.0)
-            }
-        }
-        val states = current.landmarks.associate { record ->
-            record.id to (runCatching { LandmarkValidity.valueOf(record.state.uppercase()) }.getOrDefault(LandmarkValidity.TEMPORARILY_MISSING))
-        }
-        view.submit(RenderFrame(points = points, states = states, label = "replay frame $index"))
+        view.submit(PlaybackMapper.toRenderFrame(current, filtered))
     }
 
     LaunchedEffect(playing, list) {
@@ -184,10 +172,7 @@ private fun PlaybackOverlay(repository: SessionRepository, session: SessionEntit
                 HandVisualization(modifier = Modifier.fillMaxWidth().height(360.dp)) { view -> viewHolder.value = view }
                 val current = list.getOrNull(index)
                 Text(
-                    "frame ${index + 1} / ${list.size} · valid ${current?.validLandmarkCount ?: 0}/21 · separation %.2f ms · %s".format(
-                        (current?.separationNs ?: 0L) / 1e6,
-                        current?.reliability ?: "?",
-                    ),
+                    "${index + 1} / ${list.size} · " + (current?.let { PlaybackMapper.describe(it) } ?: "no frame"),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                 )

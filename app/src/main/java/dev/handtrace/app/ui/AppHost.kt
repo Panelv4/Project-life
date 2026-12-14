@@ -137,6 +137,27 @@ fun HandTraceApp(container: AppContainer, activity: ComponentActivity, lifecycle
         }
     }
 
+    // Background/foreground is a lifecycle event, not an accident: while backgrounded the camera
+    // session is released by the system and the watchdog stands down; on return the pipeline is
+    // re-verified and rebuilt if frames do not resume.
+    DisposableEffect(lifecycleOwner, masterController, secondaryController) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    masterController?.onAppForeground()
+                    secondaryController?.onAppForeground()
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    masterController?.onAppBackground()
+                    secondaryController?.onAppBackground()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     BackHandler(enabled = history.isNotEmpty()) { goBack() }
 
     Surface(modifier = Modifier.padding(0.dp)) {

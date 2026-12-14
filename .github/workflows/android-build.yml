@@ -32,7 +32,7 @@ jobs:
       - name: Core unit tests and debug compile (continued on error)
         run: |
           set -o pipefail
-          gradle :core:test :app:assembleDebug --no-daemon --continue --stacktrace 2>&1 | tee /tmp/build.log
+          gradle :core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon --continue --stacktrace 2>&1 | tee /tmp/build.log
 
       - name: Report which tasks failed
         if: failure()
@@ -72,6 +72,28 @@ jobs:
             app/build/reports/**
           if-no-files-found: ignore
 
+      - name: Publish interaction benchmark
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          REPORT=core/build/reports/interaction-benchmark.txt
+          if [ ! -f "$REPORT" ]; then
+            echo "no benchmark report produced"
+            exit 0
+          fi
+          {
+            echo "Interaction benchmark on commit \`${COMMIT_SHA:0:8}\` — $RUN_URL"
+            echo ""
+            echo '```'
+            cat "$REPORT"
+            echo '```'
+          } > /tmp/benchmark-comment.md
+          gh issue comment 1 --repo "$REPO" --body-file /tmp/benchmark-comment.md || true
+
       - name: Publish failure diagnostics
         if: failure()
         env:
@@ -81,7 +103,7 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           python3 - <<'PY'
-          import json, os, pathlib, urllib.request
+          import html, json, os, pathlib, re, urllib.request
 
           repo = os.environ["REPO"]
           token = os.environ["GH_TOKEN"]
@@ -94,11 +116,23 @@ jobs:
               if path.exists():
                   text = path.read_text(errors="replace")
                   lines = text.splitlines()
-                  # keep the tail, plus every compiler/test error line
-                  interesting = [l for l in lines if any(k in l for k in ("error:", "e: ", "FAILED", "failure:", "Caused by", "Execution failed", "> Task", "AssertionError", "expected:"))]
-                  tail = lines[-60:]
+                  # keep the tail, plus every compiler/test error line and a little context
+                  interesting = []
+                  for index, line in enumerate(lines):
+                      if any(k in line for k in ("error:", "e: ", "FAILED", "failure:", "Caused by", "Execution failed", "> Task", "AssertionError", "expected:", "overload resolution")):
+                          interesting.extend(lines[index:index + 3])
+                  tail = lines[-40:]
                   chunk = "\n".join(dict.fromkeys(interesting + ["", "--- tail ---", ""] + tail))
                   parts.append(f"### {name}\n```\n{chunk[-14000:]}\n```")
+
+          # JUnit XML failure messages: the assertion text is what makes a fix possible.
+          failures = []
+          for results in list(pathlib.Path("core/build/test-results").glob("**/*.xml")) + list(pathlib.Path("app/build/test-results").glob("**/*.xml")):
+              text = results.read_text(errors="replace")
+              for match in re.finditer(r'<testcase name="([^"]*)"[^>]*>\s*<failure[^>]*message="([^"]*)"', text):
+                  failures.append(f"{match.group(1)}: {html.unescape(match.group(2))[:500]}")
+          if failures:
+              parts.append("### test failures\n```\n" + "\n".join(failures[:60]) + "\n```")
 
           body = f"Build failure on commit `{sha}` — {run_url}\n\n" + "\n\n".join(parts)
           body = body[:60000]

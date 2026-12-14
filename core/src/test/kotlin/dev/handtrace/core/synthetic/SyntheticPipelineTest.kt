@@ -71,8 +71,10 @@ class SyntheticPipelineTest {
 
         var tabletClock = 1_000_000_000L
         for (i in 0 until 20) {
+            // 700 mm keeps the whole hand (≈180 mm across) inside a 1280x720 image at f=1050 px;
+            // closer than that the fingertips legitimately fall outside the frame.
             val hand = SyntheticStereo.handPoints(
-                distanceMm = 480.0 + i * 2.0,
+                distanceMm = 700.0 + i * 2.0,
                 lateralMm = 10.0 * kotlin.math.sin(i / 3.0),
                 curlDeg = 8.0 * (i % 5),
             )
@@ -106,7 +108,12 @@ class SyntheticPipelineTest {
             assertTrue("separation ${paired.separationNs}", paired.separationNs < 10 * ms)
 
             val reconstruction = reconstructor.reconstruct(paired)
-            assertTrue("frame $i had only ${reconstruction.validCount} valid landmarks", reconstruction.validCount >= 18)
+            assertTrue(
+                "frame $i had only ${reconstruction.validCount} valid landmarks: " +
+                    reconstruction.landmarks.filter { !it.isMetric }
+                        .joinToString { "#${it.index} ${it.state} (${it.note})" },
+                reconstruction.validCount >= 18,
+            )
 
             for ((index, truth) in hand) {
                 val measured = reconstruction.point(index) ?: continue
@@ -133,7 +140,7 @@ class SyntheticPipelineTest {
         assertTrue("only ${errors.size} landmark measurements", errors.size > 300)
         val meanError = errors.average()
         val maxError = errors.max()
-        // 0.35 px of pixel noise at a 350 mm baseline and ~500 mm depth: a few millimetres.
+        // 0.35 px of pixel noise at a 350 mm baseline and ~700 mm depth: a few millimetres.
         assertTrue("mean error $meanError mm", meanError < 3.0)
         assertTrue("max error $maxError mm", maxError < 12.0)
 

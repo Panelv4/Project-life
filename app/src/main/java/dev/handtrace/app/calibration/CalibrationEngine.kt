@@ -241,17 +241,15 @@ class CalibrationEngine {
     }
 
     private fun fillK(mat: Mat, data: IntrinsicCalibrationData) {
-        mat.put(0, 0, doubleArrayOf(data.fx, data.skew, data.cx))
-        mat.put(1, 0, doubleArrayOf(0.0, data.fy, data.cy))
-        mat.put(2, 0, doubleArrayOf(0.0, 0.0, 1.0))
+        mat.put(0, 0, *doubleArrayOf(data.fx, data.skew, data.cx, 0.0, data.fy, data.cy, 0.0, 0.0, 1.0))
     }
 
     private fun fillD(mat: Mat, data: IntrinsicCalibrationData) {
-        mat.put(0, 0, doubleArrayOf(data.k1, data.k2, data.p1, data.p2, data.k3))
+        mat.put(0, 0, *doubleArrayOf(data.k1, data.k2, data.p1, data.p2, data.k3))
     }
 
     private fun Mat.doubles(): DoubleArray {
-        if (isEmpty()) return DoubleArray(0)
+        if (empty()) return DoubleArray(0)
         val values = DoubleArray((rows() * cols()).toInt())
         get(0, 0, values)
         return values

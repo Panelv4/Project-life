@@ -60,6 +60,12 @@ class AppSettings(context: Context) {
         val oneEuroDerivativeCutoff: Double = 1.0,
         val exponentialTimeConstantSec: Double = 0.05,
         val showMonocularReference: Boolean = false,
+        /** Draw the reconstructed skeleton in the 3D view. */
+        val showLandmarks: Boolean = true,
+        /** Draw the world coordinate axes in the 3D view. */
+        val showSceneAxes: Boolean = true,
+        /** Colour joints by landmark confidence (off = one colour for every measurement). */
+        val showConfidence: Boolean = true,
         val numHands: Int = 1,
     ) {
         fun primaryConfiguration(): CameraConfiguration = CameraConfiguration(
@@ -136,6 +142,9 @@ class AppSettings(context: Context) {
             oneEuroDerivativeCutoff = prefs.getFloat("oneEuroDerivativeCutoff", defaults.oneEuroDerivativeCutoff.toFloat()).toDouble(),
             exponentialTimeConstantSec = prefs.getFloat("exponentialTimeConstantSec", defaults.exponentialTimeConstantSec.toFloat()).toDouble(),
             showMonocularReference = prefs.getBoolean("showMonocularReference", defaults.showMonocularReference),
+            showLandmarks = prefs.getBoolean("showLandmarks", defaults.showLandmarks),
+            showSceneAxes = prefs.getBoolean("showSceneAxes", defaults.showSceneAxes),
+            showConfidence = prefs.getBoolean("showConfidence", defaults.showConfidence),
             numHands = prefs.getInt("numHands", defaults.numHands),
         )
     }
@@ -167,6 +176,9 @@ class AppSettings(context: Context) {
             putFloat("oneEuroDerivativeCutoff", settings.oneEuroDerivativeCutoff.toFloat())
             putFloat("exponentialTimeConstantSec", settings.exponentialTimeConstantSec.toFloat())
             putBoolean("showMonocularReference", settings.showMonocularReference)
+            putBoolean("showLandmarks", settings.showLandmarks)
+            putBoolean("showSceneAxes", settings.showSceneAxes)
+            putBoolean("showConfidence", settings.showConfidence)
             putInt("numHands", settings.numHands)
             apply()
         }

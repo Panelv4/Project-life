@@ -19,8 +19,14 @@ data class RenderFrame(
     val states: Map<Int, LandmarkValidity> = emptyMap(),
     /** Optional monocular (MediaPipe world-landmark) reference cloud, clearly a separate overlay. */
     val monocularReference: Map<Int, Vec3> = emptyMap(),
+    /** Virtual scene primitives (piano, panel, grabbable solids) in the same millimetres. */
+    val scene: SceneRender = SceneRender(),
     val showAxes: Boolean = true,
     val showMonocularReference: Boolean = false,
+    /** Hide the skeleton entirely to look at the virtual scene alone. */
+    val showLandmarks: Boolean = true,
+    /** Colour joints by landmark confidence; when off, valid measurements share one colour. */
+    val showConfidence: Boolean = true,
     val label: String = "",
 )
 
@@ -57,6 +63,19 @@ class HandRenderer : GLSurfaceView.Renderer {
     private var viewportWidth = 1
     private var viewportHeight = 1
 
+    // Render-rate measurement for the performance panel: frames actually drawn, measured here.
+    private var drawnFrames = 0L
+    private var fpsWindowStartNs = 0L
+    private var fpsWindowFrames = 0
+
+    @Volatile
+    var renderFps: Double = 0.0
+        private set
+
+    @Volatile
+    var drawnFrameCount: Long = 0L
+        private set
+
     fun update(newFrame: RenderFrame) {
         frame = newFrame
     }
@@ -79,14 +98,15 @@ class HandRenderer : GLSurfaceView.Renderer {
 
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        measureRenderRate()
         val current = frame
-        if (current.points.isEmpty()) return
+        if (current.points.isEmpty() && current.scene.isEmpty) return
 
         val aspect = viewportWidth.toFloat() / viewportHeight.toFloat()
         Matrix.perspectiveM(projection, 0, 45f, aspect, 10f, 5000f)
 
-        // Look at the centroid of the measured points, then orbit around it.
-        val centroid = centroid(current.points)
+        // Look at the centroid of the measured points, falling back to the scene, then orbit around it.
+        val centroid = if (current.points.isNotEmpty()) centroid(current.points) else (current.scene.centre ?: Vec3(0.0, 0.0, 550.0))
         val yawRad = Math.toRadians(yawDeg.toDouble()).toFloat()
         val pitchRad = Math.toRadians(pitchDeg.toDouble()).toFloat()
         eye[0] = (centroid.x + distanceMm * kotlin.math.cos(pitchRad) * kotlin.math.sin(yawRad)).toFloat()
@@ -104,10 +124,57 @@ class HandRenderer : GLSurfaceView.Renderer {
         GLES20.glUseProgram(program)
         GLES20.glUniformMatrix4fv(mvpHandle, 1, false, mvp, 0)
 
+        if (!current.scene.isEmpty) drawScene(current.scene)
         if (current.showAxes) drawAxes(centroid)
-        drawBones(current)
-        drawJoints(current)
+        if (current.showLandmarks) {
+            drawBones(current)
+            drawJoints(current)
+        }
         if (current.showMonocularReference) drawMonocular(current)
+    }
+
+    private fun measureRenderRate() {
+        drawnFrames++
+        drawnFrameCount = drawnFrames
+        val now = System.nanoTime()
+        if (fpsWindowStartNs == 0L) {
+            fpsWindowStartNs = now
+            fpsWindowFrames = 0
+            return
+        }
+        fpsWindowFrames++
+        val elapsed = now - fpsWindowStartNs
+        if (elapsed >= 1_000_000_000L) {
+            renderFps = fpsWindowFrames * 1e9 / elapsed
+            fpsWindowStartNs = now
+            fpsWindowFrames = 0
+        }
+    }
+
+    /** Filled scene quads (keys, buttons, block faces), then their outlines. */
+    private fun drawScene(scene: SceneRender) {
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        for (quad in scene.quads) {
+            if (quad.corners.size < 3) continue
+            val vertices = FloatArray(quad.corners.size * 3)
+            quad.corners.forEachIndexed { index, corner ->
+                vertices[index * 3] = corner.x.toFloat()
+                vertices[index * 3 + 1] = corner.y.toFloat()
+                vertices[index * 3 + 2] = corner.z.toFloat()
+            }
+            val color = floatArrayOf(quad.color.r, quad.color.g, quad.color.b, 0.92f)
+            drawVertices(vertices, GLES20.GL_TRIANGLE_FAN, color, 1f)
+        }
+        for (line in scene.lines) {
+            val vertices = floatArrayOf(
+                line.a.x.toFloat(), line.a.y.toFloat(), line.a.z.toFloat(),
+                line.b.x.toFloat(), line.b.y.toFloat(), line.b.z.toFloat(),
+            )
+            GLES20.glLineWidth(2f)
+            drawVertices(vertices, GLES20.GL_LINES, floatArrayOf(line.color.r, line.color.g, line.color.b, 1f), 1f)
+        }
+        GLES20.glDisable(GLES20.GL_BLEND)
     }
 
     private fun drawAxes(origin: Vec3) {
@@ -146,7 +213,9 @@ class HandRenderer : GLSurfaceView.Renderer {
 
     private fun drawJoints(current: RenderFrame) {
         for ((index, point) in current.points) {
-            val state = current.states[index] ?: LandmarkValidity.VALID
+            val reported = current.states[index] ?: LandmarkValidity.VALID
+            // With the confidence colouring switched off, every measured joint looks the same.
+            val state = if (current.showConfidence) reported else LandmarkValidity.VALID
             val color = when (state) {
                 LandmarkValidity.VALID -> if (index in HandLandmarks.TIPS) {
                     floatArrayOf(0.98f, 0.85f, 0.35f, 1f)

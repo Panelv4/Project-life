@@ -145,6 +145,8 @@ enum class Finger(val displayName: String, val chain: IntArray, val jointNames: 
     }
 
     companion object {
-        fun ofLandmark(index: Int): Finger? = entries.firstOrNull { index in it.chain }
+        /** The finger a landmark belongs to; the wrist belongs to no single finger. */
+        fun ofLandmark(index: Int): Finger? =
+            if (index == HandLandmarks.WRIST) null else entries.firstOrNull { index in it.chain }
     }
 }

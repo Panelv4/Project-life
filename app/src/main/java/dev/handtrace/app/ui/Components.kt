@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.handtrace.core.lifecycle.TrackingLifecycle
 import dev.handtrace.core.model.HandLandmarks
 import dev.handtrace.core.model.HandObservation
 import dev.handtrace.core.model.HandReconstruction
@@ -233,4 +235,61 @@ fun InfoBanner(message: String?, modifier: Modifier = Modifier, color: Color = H
     ) {
         Text(message, style = MaterialTheme.typography.bodySmall, color = color)
     }
+}
+
+/**
+ * Shows what the pipeline is actually doing — and, when it is not healthy, exactly which stage
+ * stopped working and a way to rebuild it without restarting the app. A frozen hand must never be
+ * presented as if it were live tracking.
+ */
+@Composable
+fun PipelineHealthCard(
+    snapshot: TrackingLifecycle.Snapshot?,
+    stage: TrackingLifecycle.RecoveryStage?,
+    onRecover: () -> Unit,
+    title: String = "Pipeline",
+    modifier: Modifier = Modifier,
+) {
+    val stateLabel = snapshot?.state?.name?.replace('_', ' ')?.lowercase() ?: "not running"
+    val healthy = snapshot != null && snapshot.state == TrackingLifecycle.TrackingState.LIVE_TRACKING
+    SectionCard(
+        title = title,
+        subtitle = snapshot?.let { snapshot ->
+            snapshot.message.ifBlank { snapshot.lastOutcome }
+        }?.takeIf { it.isNotBlank() } ?: if (healthy) "live tracking verified" else stateLabel,
+        modifier = modifier,
+    ) {
+        Column {
+            StatusPill(healthy, "state: $stateLabel", "state: $stateLabel")
+            if (snapshot != null) {
+                Spacer(Modifier.height(4.dp))
+                StatRow("frame consumer", snapshot.frameSink.name.lowercase())
+                StatRow("last camera frame", formatAge(snapshot.lastFrameAgeMs))
+                StatRow("last detector result", formatAge(snapshot.lastObservationAgeMs))
+                StatRow("last UI update", formatAge(snapshot.lastUiDispatchAgeMs))
+                StatRow("recoveries this session", "${snapshot.recoveryAttempts} attempts")
+                if (stage != null) {
+                    Spacer(Modifier.height(6.dp))
+                    InfoBanner("pipeline stalled at: ${stageLabel(stage)}", color = HandTraceRed)
+                    Spacer(Modifier.height(6.dp))
+                    Button(onClick = onRecover, modifier = Modifier.fillMaxWidth()) { Text("Rebuild pipeline") }
+                }
+            } else {
+                Spacer(Modifier.height(4.dp))
+                Text("The pipeline has not been started yet.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+private fun formatAge(ageMs: Long): String =
+    if (ageMs == Long.MAX_VALUE || ageMs < 0) "never" else "$ageMs ms ago"
+
+/** Human label for a recovery stage, used by the UI and by the diagnostics log. */
+fun stageLabel(stage: TrackingLifecycle.RecoveryStage): String = when (stage) {
+    TrackingLifecycle.RecoveryStage.NONE -> "healthy"
+    TrackingLifecycle.RecoveryStage.CAMERA_FRAMES -> "camera frames (no frames arriving)"
+    TrackingLifecycle.RecoveryStage.DETECTOR_OBSERVATIONS -> "hand detector (frames arrive, no observations)"
+    TrackingLifecycle.RecoveryStage.UI_DISPATCH -> "UI update (observations arrive, nothing displayed)"
+    TrackingLifecycle.RecoveryStage.CALIBRATION_PROCESSING -> "calibration solving"
 }

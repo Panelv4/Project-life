@@ -110,6 +110,38 @@ class StereoReconstructor(
             )
         }
 
+        val anyPrimary = primary.observation.landmarks.isNotEmpty()
+        val anySecondary = secondary.observation.landmarks.isNotEmpty()
+        if (!anyPrimary || !anySecondary) {
+            // A camera that detected nothing at all lost tracking. Saying "occluded" per landmark
+            // would be a fabricated explanation; the honest statement is that nothing was observed.
+            val blind = if (!anyPrimary) "primary" else "secondary"
+            notes.add("no detections at all from the $blind camera in this frame")
+            val landmarks = (0 until HandLandmarks.COUNT).map { index ->
+                StereoLandmark(
+                    index = index,
+                    state = LandmarkValidity.TEMPORARILY_MISSING,
+                    point = null,
+                    confidence = 0.0,
+                    confidencePrimary = primary.observation.landmark(index)?.confidence ?: Double.NaN,
+                    confidenceSecondary = secondary.observation.landmark(index)?.confidence ?: Double.NaN,
+                    note = "no observation from the $blind camera",
+                )
+            }
+            return HandReconstruction(
+                primaryTimelineNs = primary.commonTimelineNs,
+                secondaryTimelineNs = secondary.commonTimelineNs,
+                separationNs = pair.separationNs,
+                syncUncertaintyNs = pair.combinedUncertaintyNs,
+                reliability = pair.reliability,
+                primary = primary,
+                secondary = secondary,
+                landmarks = landmarks,
+                handFrame = null,
+                notes = notes,
+            )
+        }
+
         val landmarks = (0 until HandLandmarks.COUNT).map { index ->
             reconstructLandmark(index, primary, secondary, pair.reliability)
         }
@@ -143,29 +175,32 @@ class StereoReconstructor(
         val confA = la?.confidence ?: Double.NaN
         val confB = lb?.confidence ?: Double.NaN
 
-        val presentA = la != null && la.xNorm.isFinite() && la.yNorm.isFinite() &&
-            la.confidence >= policy.minConfidence && obsA.isInsideImage(index, policy.edgeMarginPx)
-        val presentB = lb != null && lb.xNorm.isFinite() && lb.yNorm.isFinite() &&
-            lb.confidence >= policy.minConfidence && obsB.isInsideImage(index, policy.edgeMarginPx)
+        // "Detected" is a statement about the detector; "usable" additionally applies the
+        // confidence and image-border gates. Keeping them apart is what makes it possible to say
+        // "both cameras saw it, one weakly" (LOW_CONFIDENCE) instead of mislabelling it as an
+        // occlusion.
+        val detectedA = la != null && la.xNorm.isFinite() && la.yNorm.isFinite()
+        val detectedB = lb != null && lb.xNorm.isFinite() && lb.yNorm.isFinite()
+        val usableA = detectedA && la!!.confidence >= policy.minConfidence && obsA.isInsideImage(index, policy.edgeMarginPx)
+        val usableB = detectedB && lb!!.confidence >= policy.minConfidence && obsB.isInsideImage(index, policy.edgeMarginPx)
 
-        if (!presentA && !presentB) {
-            val state = if (la == null && lb == null) LandmarkValidity.TEMPORARILY_MISSING else LandmarkValidity.LOW_CONFIDENCE
+        if (!detectedA && !detectedB) {
             return StereoLandmark(
                 index = index,
-                state = state,
+                state = LandmarkValidity.TEMPORARILY_MISSING,
                 point = null,
                 confidence = 0.0,
                 confidencePrimary = confA,
                 confidenceSecondary = confB,
-                note = if (state == LandmarkValidity.TEMPORARILY_MISSING) "not detected in either camera" else "rejected: low confidence or outside the image",
+                note = "not detected in either camera",
             )
         }
 
-        if (!presentA || !presentB) {
-            val which = if (!presentA) "primary" else "secondary"
-            val otherConfidence = if (!presentA) confB else confA
-            // Visible in one camera only: 2D observation kept, but NO metric 3D value.
-            val state = if (otherConfidence.isFinite() && otherConfidence >= policy.minMetricConfidence) {
+        if (detectedA != detectedB) {
+            // Genuinely present in one camera only: keep the 2D observation, never a 3D value.
+            val which = if (detectedA) "primary" else "secondary"
+            val visibleConfidence = if (detectedA) confA else confB
+            val state = if (visibleConfidence >= policy.minMetricConfidence) {
                 LandmarkValidity.OCCLUDED
             } else {
                 LandmarkValidity.LOW_CONFIDENCE
@@ -178,6 +213,21 @@ class StereoReconstructor(
                 confidencePrimary = confA,
                 confidenceSecondary = confB,
                 note = "only observed by the $which camera",
+            )
+        }
+
+        if (!usableA || !usableB) {
+            val reasons = ArrayList<String>(2)
+            if (!usableA) reasons.add("primary")
+            if (!usableB) reasons.add("secondary")
+            return StereoLandmark(
+                index = index,
+                state = LandmarkValidity.LOW_CONFIDENCE,
+                point = null,
+                confidence = 0.0,
+                confidencePrimary = confA,
+                confidenceSecondary = confB,
+                note = "detected in both cameras but not usable in ${reasons.joinToString(" and ")} (confidence/border gate)",
             )
         }
 

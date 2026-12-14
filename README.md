@@ -1,13 +1,18 @@
-# HandTrace v0.1 — two-device stereo hand motion capture
+# HandTrace v0.4.0 — two-device stereo hand motion capture and virtual interaction
 
 HandTrace turns two ordinary Android devices into a stereo hand-capture rig. A tablet (MASTER) hosts
 a WebSocket server, runs its own camera, receives hand landmarks from a phone (SECONDARY), pairs the
 two observations on a common timeline, triangulates 3D positions from a real stereo calibration, and
 records, visualises and exports the result.
 
+On top of that measurement system it now runs a **virtual interaction environment**: the reconstructed
+fingertips are placed in a metric scene, collide with virtual objects, drive a press/release state machine
+and play a virtual piano — all from real stereo measurements, never from a simulated hand.
+
 The guiding rule: **only report what two calibrated cameras actually saw.** No fabricated 3D points,
 no monocular depth passed off as metric, no "arrival time" pretending to be a capture timestamp, no
-simulated measurements presented as results.
+simulated measurements presented as results, and no interaction that did not come from a measured
+fingertip.
 
 ## What it does
 
@@ -28,7 +33,17 @@ simulated measurements presented as results.
 * Session record/pause/resume/stop with naming and description, replay, export to JSON + CSV.
 * Performance instrumentation and a validation mode with experiments A–G computed from real
   recordings.
+* **Virtual interaction environment (v0.4.0)**: metric scene (position/orientation/scale, analytic
+  collision), per-fingertip press engine with hysteresis, dwell times and tracking-loss handling, an
+  8-key virtual piano with polyphonic audio, grab/move/rotate/resize of solid objects, and a Scene tab
+  that shows the hand, the scene, the live key state, tracking confidence and measured latencies.
 * Full Compose UI usable on phone and tablet.
+
+The scene geometry is drawn — synthetically, from the shipped coordinates, not from a device — in
+[docs/assets/scene-preview.svg](docs/assets/scene-preview.svg).
+
+See [docs/INTERACTION.md](docs/INTERACTION.md) for the interaction layer and
+[docs/RELEASE_NOTES_v0.4.0.md](docs/RELEASE_NOTES_v0.4.0.md) for what this milestone added.
 
 ## Repository layout
 
@@ -73,6 +88,7 @@ Details: [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md).
 | Document | Contents |
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | module boundaries, data flow, threading, design rationale |
+| [docs/LIFECYCLE.md](docs/LIFECYCLE.md) | pipeline state machine, resource ownership, stall detection, recovery |
 | [docs/COORDINATE_SYSTEMS.md](docs/COORDINATE_SYSTEMS.md) | image / camera / stereo world / hand frames, units, time |
 | [docs/CALIBRATION.md](docs/CALIBRATION.md) | board, collection, solve, quality gates, invalidation |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | packet schema, clock sync, reconnection, failure handling |

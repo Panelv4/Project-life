@@ -112,8 +112,9 @@ fun SettingsScreen(
                     }
                 }
                 Text(
-                    "Changing resolution or lens invalidates the active calibration: intrinsics depend on both. " +
-                        "Changing them also changes the camera fingerprint stored with the calibration.",
+                    "Resolution and lens changes take effect when the role is restarted (exit and re-enter MASTER/SECONDARY). " +
+                        "They also invalidate the active calibration: intrinsics depend on both, and the stored camera " +
+                        "fingerprint will no longer match.",
                     style = MaterialTheme.typography.labelSmall,
                     color = HandTraceAmber,
                 )
@@ -170,10 +171,10 @@ fun SettingsScreen(
 
         SectionCard(title = "Reconstruction thresholds") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SliderSetting("Minimum detector confidence", current.minConfidence, 0.1f..0.9f) { value ->
+                SliderSetting("Minimum detector confidence", current.minConfidence.toFloat(), 0.1f..0.9f) { value ->
                     settings.update { it.copy(minConfidence = value.toDouble()) }
                 }
-                SliderSetting("Minimum metric confidence", current.minMetricConfidence, 0.1f..0.95f) { value ->
+                SliderSetting("Minimum metric confidence", current.minMetricConfidence.toFloat(), 0.1f..0.95f) { value ->
                     settings.update { it.copy(minMetricConfidence = value.toDouble()) }
                 }
                 SliderSetting("Maximum reprojection error (px)", current.maxReprojectionPx.toFloat(), 2f..25f) { value ->

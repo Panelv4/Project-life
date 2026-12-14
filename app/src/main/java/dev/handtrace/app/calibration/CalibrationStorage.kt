@@ -16,10 +16,12 @@ class CalibrationStorage(context: Context) {
 
     private val directory = File(context.filesDir, "calibrations").apply { mkdirs() }
     private val preferences = context.getSharedPreferences("handtrace_calibration", Context.MODE_PRIVATE)
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json {
         prettyPrint = true
         encodeDefaults = true
         ignoreUnknownKeys = true
+        namingStrategy = kotlinx.serialization.json.JsonNamingStrategy.SnakeCase
     }
 
     fun save(bundle: CalibrationBundle): File? = try {

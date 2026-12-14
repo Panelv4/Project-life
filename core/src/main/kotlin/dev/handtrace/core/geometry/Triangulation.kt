@@ -1,5 +1,6 @@
 package dev.handtrace.core.geometry
 
+import dev.handtrace.core.math.Mat3
 import dev.handtrace.core.math.ProjectionMatrix
 import dev.handtrace.core.math.SymmetricEigen
 import dev.handtrace.core.math.Vec2
@@ -24,8 +25,13 @@ data class TriangulationThresholds(
     val minRayAngleDeg: Double = 2.0,
     /** Maximum reprojection RMS in pixels over both cameras. */
     val maxReprojectionPx: Double = 12.0,
-    /** Ratio sigma_min / sigma_secondSmallest of the DLT design matrix. */
-    val minConditionRatio: Double = 5e-4,
+    /**
+     * Minimum sqrt(eigenvalue_min / eigenvalue_max) of the 3x3 normal matrix of the inhomogeneous
+     * triangulation system. It is unit-free and measures how strongly a pixel of observation noise
+     * is amplified into depth. Below ~1e-6 the system no longer determines a 3D point at all
+     * (e.g. two co-located cameras, or a degenerate correspondence).
+     */
+    val minConditionRatio: Double = 1e-6,
     val minDepthMm: Double = 20.0,
     val maxDepthMm: Double = 6000.0,
     /** Distance from the midpoint of the baseline; a hand is never 3 m away in this rig. */
@@ -89,63 +95,58 @@ object Triangulation {
             return failed(TriangulationFailure.NOT_FINITE)
         }
 
-        val a = DoubleArray(16)
-        val rows = arrayOf(projection1.row(0), projection1.row(1), projection1.row(2),
-            projection2.row(0), projection2.row(1), projection2.row(2))
+        // Inhomogeneous form: with X_h = (X, Y, Z, 1) every observation gives
+        //   (u P3 - P1) . X_h = 0  and  (v P3 - P2) . X_h = 0,
+        // i.e. two linear equations in the three unknowns (X, Y, Z). Four equations (two cameras),
+        // three unknowns: solved by normal equations. Unlike the homogeneous DLT this does not
+        // square the conditioning through an eigen-decomposition of A^T A with a known null
+        // direction, and it reproduces exact correspondences to machine precision.
+        val m = DoubleArray(12)
+        val b = DoubleArray(4)
+        val camRows = arrayOf(
+            projection1.row(0), projection1.row(1), projection1.row(2),
+            projection2.row(0), projection2.row(1), projection2.row(2),
+        )
         val coords = doubleArrayOf(uv1.x, uv1.y, uv2.x, uv2.y)
-
-        // Row 0: uv1.x * P1[2] - P1[0];  Row 1: uv1.y * P1[2] - P1[1]
-        // Row 2: uv2.x * P2[2] - P2[0];  Row 3: uv2.y * P2[2] - P2[1]
         for (i in 0 until 4) {
             val camera = i / 2
-            val base = camera * 3
+            val r3 = camRows[camera * 3 + 2]
+            val r = camRows[camera * 3 + (i % 2)]
             val scale = coords[i]
-            for (j in 0 until 4) {
-                a[i * 4 + j] = scale * rows[base + 2][j] - rows[base + (i % 2)][j]
+            for (j in 0 until 3) {
+                m[i * 3 + j] = scale * r3[j] - r[j]
             }
+            b[i] = -(scale * r3[3] - r[3])
         }
 
-        // Normalise the design matrix to keep the eigen-solver well scaled.
-        var norm = 0.0
-        for (v in a) norm += v * v
-        norm = sqrt(norm)
-        if (!norm.isFinite() || norm < 1e-12) return failed(TriangulationFailure.NOT_FINITE)
-        val normalized = DoubleArray(16) { a[it] / norm }
-
-        // A^T A (4x4 symmetric)
-        val ata = DoubleArray(16)
-        for (i in 0 until 4) {
-            for (j in 0 until 4) {
-                var s = 0.0
-                for (k in 0 until 4) s += normalized[k * 4 + i] * normalized[k * 4 + j]
-                ata[i * 4 + j] = s
+        val normal = DoubleArray(9)
+        val rhs = DoubleArray(3)
+        for (i in 0 until 3) {
+            for (j in 0 until 3) {
+                var sum = 0.0
+                for (k in 0 until 4) sum += m[k * 3 + i] * m[k * 3 + j]
+                normal[i * 3 + j] = sum
             }
+            var sum = 0.0
+            for (k in 0 until 4) sum += m[k * 3 + i] * b[k]
+            rhs[i] = sum
         }
 
-        val eigen = SymmetricEigen.decompose(ata, 4)
-        val sorted = eigen.values.sorted()
-        val smallest = sorted[0]
-        val second = sorted[1]
-        val conditionRatio = if (second > 0.0) sqrt(abs(smallest) / second) else 0.0
-        val vector = eigen.smallestVector()
-
-        val w = vector[3]
-        if (!w.isFinite() || abs(w) < 1e-9) {
-            return TriangulationResult(
-                point = null,
-                failure = TriangulationFailure.ILL_CONDITIONED,
-                rayAngleDeg = Double.NaN,
-                conditionRatio = conditionRatio,
-                reprojectionPx1 = Double.NaN,
-                reprojectionPx2 = Double.NaN,
-                depthMm1 = Double.NaN,
-                depthMm2 = Double.NaN,
-                rangeFromBaselineMm = Double.NaN,
-            )
-        }
-
-        val point = Vec3(vector[0] / w, vector[1] / w, vector[2] / w)
+        val normalMatrix = Mat3.rows(
+            Vec3(normal[0], normal[1], normal[2]),
+            Vec3(normal[3], normal[4], normal[5]),
+            Vec3(normal[6], normal[7], normal[8]),
+        )
+        val inverse = normalMatrix.inverseOrNull() ?: return failed(TriangulationFailure.ILL_CONDITIONED)
+        val xyz = inverse.times(Vec3(rhs[0], rhs[1], rhs[2]))
+        val point = Vec3(xyz.x, xyz.y, xyz.z)
         if (!point.isFinite()) return failed(TriangulationFailure.NOT_FINITE)
+
+        // Conditioning: the ratio of the smallest to the largest eigenvalue of the normal matrix.
+        // It is unit-free and tells how much a pixel of noise is amplified into 3D.
+        val eigen = SymmetricEigen.decompose(normal, 3)
+        val sorted = eigen.values.sorted()
+        val conditionRatio = if (sorted[2] > 0.0) sqrt(sorted[0].coerceAtLeast(0.0) / sorted[2]) else 0.0
 
         val c1 = pose1.center
         val c2 = pose2.center
@@ -168,7 +169,7 @@ object Triangulation {
             depth1 > thresholds.maxDepthMm || depth2 > thresholds.maxDepthMm -> TriangulationFailure.OUT_OF_RANGE
             range > thresholds.maxRangeMm -> TriangulationFailure.OUT_OF_RANGE
             rayAngleDeg.isNaN() || rayAngleDeg < thresholds.minRayAngleDeg -> TriangulationFailure.DEGENERATE_RAYS
-            conditionRatio < thresholds.minConditionRatio -> TriangulationFailure.ILL_CONDITIONED
+            !conditionRatio.isFinite() || conditionRatio < thresholds.minConditionRatio -> TriangulationFailure.ILL_CONDITIONED
             rms > thresholds.maxReprojectionPx -> TriangulationFailure.REPROJECTION_TOO_LARGE
             else -> TriangulationFailure.NONE
         }
@@ -234,10 +235,11 @@ object Epipolar {
     ): Double {
         val x1 = Vec3(idealPixel1.x, idealPixel1.y, 1.0)
         val x2 = Vec3(idealPixel2.x, idealPixel2.y, 1.0)
-        val fx2 = f * x2
-        val ftx1 = f.transpose() * x1
-        val algebraic = x1.dot(fx2)
-        val denom = fx2.x * fx2.x + fx2.y * fx2.y + ftx1.x * ftx1.x + ftx1.y * ftx1.y
+        // F maps a point in camera 1 to a line in camera 2, i.e. x2^T F x1 = 0.
+        val fx1 = f * x1
+        val ftx2 = f.transpose() * x2
+        val algebraic = x2.dot(fx1)
+        val denom = fx1.x * fx1.x + fx1.y * fx1.y + ftx2.x * ftx2.x + ftx2.y * ftx2.y
         if (!algebraic.isFinite() || denom < 1e-20) return Double.NaN
         return abs(algebraic) / sqrt(denom)
     }

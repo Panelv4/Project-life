@@ -180,8 +180,8 @@ class GeometryTest {
             secondary[0]!!,
         )
         assertTrue(result.rayAngleDeg.isFinite())
-        // 300 mm baseline at 500 mm depth => ~33 deg between the two viewing rays.
-        assertEquals(33.0, result.rayAngleDeg, 2.0)
+        // 300 mm baseline at 500 mm depth => atan(300/500) = 30.96 deg between the rays.
+        assertEquals(30.9638, result.rayAngleDeg, 0.01)
         assertTrue(result.reprojectionRmsPx < 1e-6)
         assertEquals(500.0, result.depthMm1, 1e-6)
     }

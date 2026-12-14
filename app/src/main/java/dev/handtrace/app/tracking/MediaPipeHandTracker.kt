@@ -53,8 +53,33 @@ class MediaPipeHandTracker(private val context: Context) {
     private var converter = RgbaFrameConverter()
     private var delegateInUse: String = "unknown"
 
+    /**
+     * Timestamp handed to MediaPipe for the previous frame. MediaPipe rejects — permanently, for the
+     * lifetime of the graph — any timestamp that is not strictly increasing, and a rejected graph
+     * simply stops producing results while frames keep being consumed. That is exactly how a
+     * reconstructed hand freezes until the app is restarted.
+     *
+     * Capture timestamps can go backwards in practice: `FrameTimestamps` falls back to frame-receipt
+     * time when the HAL does not expose a sensor timestamp, a rebind can produce a sensor timestamp
+     * taken before the last receipt timestamp, and a front/back camera switch restarts the sensor's
+     * time base. [submittedTimestampMs] therefore guarantees monotonicity by construction, while the
+     * *observation* keeps the true capture timestamp.
+     */
+    private var lastSubmittedMs: Long = Long.MIN_VALUE
+    private var clockRewinds: Long = 0L
+    private var lastResultAtMs: Long = 0L
+    private var consecutiveFailures = 0
+
     val isReady: Boolean get() = landmarker != null
     val delegate: String get() = delegateInUse
+
+    /** Monotonic time of the last detector result (hand or no hand); 0 before the first result. */
+    val lastResultAtMsValue: Long get() = lastResultAtMs
+
+    /** How many times the capture clock went backwards (diagnostic; each one is repaired). */
+    val captureClockRewinds: Long get() = clockRewinds
+
+    val failureCount: Int get() = consecutiveFailures
 
     /** Creates the landmarker, trying the GPU delegate first and falling back to CPU. */
     fun start(numHands: Int = 1, modelAssetPath: String = "hand_landmarker.task"): Boolean {
@@ -97,6 +122,9 @@ class MediaPipeHandTracker(private val context: Context) {
         landmarker = null
         pending.clear()
         converter = RgbaFrameConverter()
+        lastSubmittedMs = Long.MIN_VALUE
+        lastResultAtMs = 0L
+        consecutiveFailures = 0
     }
 
     /**
@@ -114,7 +142,7 @@ class MediaPipeHandTracker(private val context: Context) {
         val landmarker = this.landmarker ?: return false
         val bitmap = converter.toBitmap(image) ?: return false
         val frameId = ++frameCounter
-        val timestampMs = captureTimestampNs / 1_000_000L
+        val timestampMs = submittedTimestampMs(captureTimestampNs)
 
         synchronized(pending) {
             pending[timestampMs] = FrameContext(
@@ -136,11 +164,38 @@ class MediaPipeHandTracker(private val context: Context) {
         val mpImage = BitmapImageBuilder(bitmap).build()
         return try {
             landmarker.detectAsync(mpImage, timestampMs)
+            consecutiveFailures = 0
             true
         } catch (t: Throwable) {
-            Log.e(TAG, "detectAsync failed", t)
-            onError?.invoke("detectAsync failed: ${t.message}")
+            consecutiveFailures++
+            Log.e(TAG, "detectAsync failed (${consecutiveFailures} in a row)", t)
+            // One failure is transient; a streak means the graph is wedged (a stale timestamp, a
+            // dead delegate) and only a fresh landmarker recovers it. Report it so the lifecycle can
+            // rebuild the tracker instead of silently dropping every frame from now on.
+            if (consecutiveFailures == 1 || consecutiveFailures >= MAX_FAILURES_BEFORE_RESTART) {
+                onError?.invoke("detectAsync failed ${consecutiveFailures}x: ${t.message}")
+            }
             false
+        }
+    }
+
+    /**
+     * Returns a strictly increasing timestamp for MediaPipe while leaving the frame's real capture
+     * timestamp untouched in [FrameContext].
+     */
+    private fun submittedTimestampMs(captureTimestampNs: Long): Long {
+        val raw = captureTimestampNs / 1_000_000L
+        return synchronized(pending) {
+            val next = when {
+                raw > lastSubmittedMs -> raw
+                // Rewind: keep the graph happy with a +1 ms step and count the event.
+                else -> {
+                    clockRewinds++
+                    lastSubmittedMs + 1L
+                }
+            }
+            lastSubmittedMs = next
+            next
         }
     }
 
@@ -156,6 +211,8 @@ class MediaPipeHandTracker(private val context: Context) {
         } ?: return
 
         val now = android.os.SystemClock.elapsedRealtimeNanos()
+        lastResultAtMs = android.os.SystemClock.elapsedRealtime()
+        consecutiveFailures = 0
         val latency = now - context.captureTimestampNs
         val hands = result.landmarks()
         if (hands.isEmpty()) {
@@ -228,6 +285,7 @@ class MediaPipeHandTracker(private val context: Context) {
     companion object {
         private const val TAG = "MediaPipeHandTracker"
         private const val MAX_PENDING = 12
+        private const val MAX_FAILURES_BEFORE_RESTART = 5
     }
 }
 

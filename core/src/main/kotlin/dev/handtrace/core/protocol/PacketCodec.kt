@@ -3,8 +3,10 @@ package dev.handtrace.core.protocol
 import dev.handtrace.core.model.HandObservation
 import dev.handtrace.core.model.LandmarkObservation
 import dev.handtrace.core.model.TimestampSource
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNamingStrategy
 
 /** Result of decoding one wire message. */
 sealed interface DecodeResult {
@@ -107,8 +109,11 @@ class PacketCodec(
         const val MAX_MESSAGE_BYTES = 262_144
         const val MAX_CLOCK_MISMATCH_NS = 3_600_000_000_000L // 1 hour, sanity bound only
 
+        @OptIn(ExperimentalSerializationApi::class)
         val defaultJson: Json = Json {
             classDiscriminator = "type"
+            // The documented wire schema is snake_case; the Kotlin properties stay idiomatic.
+            namingStrategy = JsonNamingStrategy.SnakeCase
             ignoreUnknownKeys = true
             encodeDefaults = true
             explicitNulls = false

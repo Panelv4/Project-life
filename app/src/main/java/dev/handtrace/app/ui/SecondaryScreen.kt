@@ -60,11 +60,18 @@ fun SecondaryScreen(
 
         Box(modifier = Modifier.fillMaxWidth().height(220.dp)) {
             AndroidView(
-                factory = { context -> PreviewView(context).also { controller.attachPreview(it) } },
+                factory = { context -> controller.cachedPreviewView(context) },
+                update = { view -> controller.attachPreview(view) },
                 modifier = Modifier.fillMaxWidth().height(220.dp),
             )
         }
         ErrorBanner(state.cameraError)
+        PipelineHealthCard(
+            snapshot = state.lifecycle,
+            stage = state.stalledStage,
+            onRecover = { controller.recoverPipeline() },
+            title = "Capture pipeline",
+        )
 
         SectionCard(title = "Tablet connection") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -138,6 +145,18 @@ fun SecondaryScreen(
             LandmarkOverlay2D(state.lastObservation, pointColor = HandTraceTeal)
         }
 
+        SectionCard(title = "Pipeline transitions", subtitle = "every capture/calibration state change") {
+            if (state.transitions.isEmpty()) {
+                Text("no transitions recorded yet", style = MaterialTheme.typography.bodySmall)
+            } else {
+                MessageList(
+                    state.transitions.takeLast(16).map { transition ->
+                        "${transition.atMs} ms: ${transition.from.name} → ${transition.to.name} · ${transition.reason}"
+                    }.reversed(),
+                    max = 16,
+                )
+            }
+        }
         SectionCard(title = "Diagnostics") {
             MessageList(state.diagnostics.reversed(), max = 15)
         }
