@@ -6,12 +6,14 @@ import android.util.Log
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
 import androidx.lifecycle.LifecycleOwner
+import dev.handtrace.app.audio.AndroidAudioEngine
 import dev.handtrace.app.camera.CameraController
 import dev.handtrace.app.camera.FrameTimestamps
 import dev.handtrace.app.calibration.CalibrationStorage
 import dev.handtrace.app.calibration.CheckerboardDetector
 import dev.handtrace.app.calibration.OpenCvBootstrap
 import dev.handtrace.app.core.AppSettings
+import dev.handtrace.app.environment.EnvironmentBridge
 import dev.handtrace.app.data.SessionDao
 import dev.handtrace.app.networking.MasterServer
 import dev.handtrace.app.recording.RecordingContext
@@ -23,6 +25,7 @@ import dev.handtrace.core.calibration.CalibrationBundle
 import dev.handtrace.core.calibration.CalibrationValidator
 import dev.handtrace.core.calibration.CheckerboardObservation
 import dev.handtrace.core.diagnostics.FpsCounter
+import dev.handtrace.core.environment.EnvironmentCommand
 import dev.handtrace.core.diagnostics.RollingStat
 import dev.handtrace.core.filter.FilteredReconstruction
 import dev.handtrace.core.lifecycle.TrackingLifecycle
@@ -94,6 +97,8 @@ class MasterController(
         val separationMs: Double = Double.NaN,
         val trackingFps: Double = 0.0,
         val latest: ReconstructionPipeline.Output? = null,
+        /** Virtual environment snapshot: scene, interaction state, audio and measured latencies. */
+        val environment: EnvironmentBridge.Snapshot? = null,
         val pipelineMessage: String = "",
         val calibrationWarnings: List<String> = emptyList(),
         val calibrationId: String? = null,
@@ -172,6 +177,28 @@ class MasterController(
     private val machine = TrackingLifecycle()
 
     private var watchdog: Job? = null
+
+    /**
+     * Virtual environment: camera audio output, the interaction engine and the virtual scene.
+     *
+     * Created lazily so a device that never opens the scene never pays for an AudioTrack.
+     */
+    private val audioEngine: AndroidAudioEngine by lazy { AndroidAudioEngine() }
+    private val environmentBridge: EnvironmentBridge by lazy {
+        EnvironmentBridge(
+            audio = audioEngine,
+            onCommand = { command -> handleEnvironmentCommand(command) },
+            onPianoEvent = { event -> lastNoteAtMs = event.atMs },
+        )
+    }
+
+    /** Timestamp of the most recent note, shown in the scene UI as proof that audio is running. */
+    @Volatile
+    var lastNoteAtMs: Long = 0L
+        private set
+
+    /** The environment bridge, for the scene screen. */
+    fun environment(): EnvironmentBridge = environmentBridge
     private var executingCommands = false
     private var trackerFailureStreak = 0
     private var trackerDrops = 0L
@@ -231,6 +258,7 @@ class MasterController(
             log("server listening on ${localAddress()}:$port")
         }
 
+        environmentBridge.start()
         machine.start(nowMs())
         executeLifecycleCommands()
         startWatchdog()
@@ -246,6 +274,7 @@ class MasterController(
         server?.stop()
         server = null
         if (recorder.isActive) scope.launch { recorder.stop() }
+        environmentBridge.stop()
         previewView = null
         _state.update {
             it.copy(
@@ -253,6 +282,7 @@ class MasterController(
                 serverRunning = false,
                 peerConnected = false,
                 latest = null,
+                environment = null,
                 primaryObservation = null,
                 secondaryObservation = null,
                 pipelineMessage = "",
@@ -323,6 +353,7 @@ class MasterController(
                 machine.tick(nowMs())
                 executeLifecycleCommands()
                 publishLifecycle()
+                tickEnvironment()
                 // Monitoring cadence, not a correctness delay: the watchdog needs no waiting to
                 // decide anything, it only has to look regularly.
                 delay(WATCHDOG_INTERVAL_MS)
@@ -606,9 +637,11 @@ class MasterController(
         separationStat.add(output.reconstruction.separationNs / 1e6)
         endToEndMs.add((nowNs - output.secondary.commonTimelineNs) / 1e6)
         recorder.offer(output)
+        environmentBridge.onReconstruction(output, nowNs)
         _state.update {
             it.copy(
                 latest = output,
+                environment = environmentBridge.snapshot(),
                 reconstructions = it.reconstructions + 1,
                 separationMs = output.reconstruction.separationNs / 1e6,
                 pipelineMessage = if (output.reconstruction.validCount == 0)
@@ -619,6 +652,40 @@ class MasterController(
         }
         // The renderer has fresh data: this is the last stage the watchdog verifies.
         machine.onUiDispatch(nowMs())
+    }
+
+    // ------------------------------------------------------------------ virtual environment
+
+    /**
+     * The environment is fed by reconstructions. When none arrive (recovering, error, no calibration) it
+     * has to be told, otherwise a press made just before the pipeline stalled would stay down forever.
+     */
+    private fun tickEnvironment() {
+        val snapshot = environmentBridge.snapshot() ?: return
+        val age = nowMs() - snapshot.atMs
+        if (age > ENVIRONMENT_STALE_MS) {
+            environmentBridge.onNoReconstruction(nowMs())
+            _state.update { it.copy(environment = environmentBridge.snapshot()) }
+        }
+    }
+
+    /**
+     * Commands pressed on the *virtual* control panel. This is what makes the scene the primary interface:
+     * a fingertip in mid-air toggles the overlays, resets the scene and clears the selection.
+     */
+    private fun handleEnvironmentCommand(command: EnvironmentCommand) {
+        when (command) {
+            EnvironmentCommand.TOGGLE_LANDMARKS -> settings.update { it.copy(showLandmarks = !it.showLandmarks) }
+            EnvironmentCommand.TOGGLE_AXES -> settings.update { it.copy(showSceneAxes = !it.showSceneAxes) }
+            EnvironmentCommand.TOGGLE_CONFIDENCE -> settings.update { it.copy(showConfidence = !it.showConfidence) }
+            EnvironmentCommand.RESET_SCENE -> {
+                environmentBridge.reset()
+                log("environment: scene reset from the virtual panel")
+            }
+
+            EnvironmentCommand.CLEAR_SELECTION -> environmentBridge.environment.select(null)
+        }
+        log("environment command: ${command.name}")
     }
 
     // ------------------------------------------------------------------ calibration mode
@@ -926,6 +993,9 @@ class MasterController(
     companion object {
         private const val TAG = "MasterController"
         private const val MAX_DIAGNOSTICS = 200
+
+        /** A snapshot older than this means the environment is being fed from nothing: release it. */
+        private const val ENVIRONMENT_STALE_MS = 400L
 
         /** Health-check cadence of the lifecycle watchdog. */
         private const val WATCHDOG_INTERVAL_MS = 100L

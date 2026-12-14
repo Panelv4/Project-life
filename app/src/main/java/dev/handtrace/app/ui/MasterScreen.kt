@@ -41,6 +41,7 @@ import dev.handtrace.core.model.Finger
 import dev.handtrace.core.model.LandmarkValidity
 
 private enum class MasterTab(val label: String) {
+    SCENE("Scene"),
     TRACK("Track"),
     VIEW3D("3D"),
     DIAGNOSTICS("Diag"),
@@ -57,7 +58,7 @@ fun MasterScreen(
     onOpenSettings: () -> Unit,
 ) {
     val state by controller.state.collectAsState()
-    var tab by remember { mutableStateOf(MasterTab.TRACK) }
+    var tab by remember { mutableStateOf(MasterTab.SCENE) }
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -76,6 +77,7 @@ fun MasterScreen(
         }
 
         when (tab) {
+            MasterTab.SCENE -> SceneTab(controller, state, settings, onOpenRecord = { tab = MasterTab.RECORD })
             MasterTab.TRACK -> TrackTab(controller, state, onOpenCalibration, onOpenSettings)
             MasterTab.VIEW3D -> View3DTab(controller, state, settings)
             MasterTab.DIAGNOSTICS -> DiagnosticsTab(controller, state)

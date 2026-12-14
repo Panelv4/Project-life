@@ -77,10 +77,10 @@ class SpatialTest {
             orientation = Quaternion.fromAxisAngle(Vec3.UNIT_X, PI),
         )
         val twoCmInFront = pad.probe(Vec3(0.0, 0.0, 480.0))
-        assertEquals(20.0, twoCmInFront.signedDistance, 1e-6)
+        assertEquals(20.0, twoCmInFront.signedDistanceMm, 1e-6)
         assertEquals(-1.0, twoCmInFront.normalWorld.z, 1e-6)
         val scaled = pad.scaledBy(2.0)
-        assertEquals(40.0, scaled.probe(Vec3(0.0, 0.0, 480.0)).signedDistance, 1e-6)
+        assertEquals(40.0, scaled.probe(Vec3(0.0, 0.0, 480.0)).signedDistanceMm, 1e-6)
     }
 
     @Test
@@ -146,9 +146,9 @@ class SpatialTest {
         val obj = layout.objects().first { it.id == key.objectId }
         val centre = obj.transform.position
         val inFront = centre + Vec3(0.0, 0.0, -12.0)
-        assertEquals(12.0, obj.probe(inFront).signedDistance, 1e-6)
+        assertEquals(12.0, obj.probe(inFront).signedDistanceMm, 1e-6)
         val pressed = centre + Vec3(0.0, 0.0, 9.0)
-        assertEquals(-9.0, obj.probe(pressed).signedDistance, 1e-6)
+        assertEquals(-9.0, obj.probe(pressed).signedDistanceMm, 1e-6)
         assertTrue(obj.probe(centre).insideFootprint)
     }
 

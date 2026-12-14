@@ -114,8 +114,9 @@ class PianoVoice(
  * get their own voice and are released individually, which is what makes repeated strikes of one key
  * sound right instead of cutting the previous one off.
  *
- * Not internally synchronised: the Android audio thread owns it (see `AndroidToneSynth`), tests drive it
- * directly.
+ * Thread-safe: the audio thread calls [render]/[renderStereo] while the reconstruction thread calls
+ * [noteOn]/[noteOff], so every entry point is synchronised (the critical sections are a few hundred
+ * floating-point operations, far below an audio buffer).
  */
 class PianoSynth(
     val sampleRate: Int = 48_000,
@@ -130,12 +131,20 @@ class PianoSynth(
     var noteOffCount: Long = 0L
         private set
 
+    @get:Synchronized
     val stolenVoiceCount: Long get() = stolenCount
+
+    @get:Synchronized
     val droppedNoteCount: Long get() = droppedCount
+
+    @get:Synchronized
     val activeVoiceCount: Int get() = voices.count { !it.isReleased }
+
+    @get:Synchronized
     val soundingVoiceCount: Int get() = voices.size
 
     /** Starts a voice for [midi]. Returns false only if the note could not be allocated at all. */
+    @Synchronized
     fun noteOn(midi: Int, velocity: Float = 0.8f): Boolean {
         if (midi < 0 || midi > 127) {
             droppedCount++
@@ -158,6 +167,7 @@ class PianoSynth(
     }
 
     /** Releases the most recent unreleased voice for [midi]. Returns false if none was sounding. */
+    @Synchronized
     fun noteOff(midi: Int): Boolean {
         val voice = voices.lastOrNull { it.midi == midi && !it.isReleased } ?: return false
         voice.noteOff()
@@ -166,11 +176,13 @@ class PianoSynth(
     }
 
     /** Releases every sounding note (used when tracking is lost or the environment stops). */
+    @Synchronized
     fun allNotesOff() {
         voices.forEach { it.noteOff() }
     }
 
     /** Renders [frames] samples of interleaved samples into [out]; mono input is duplicated per channel. */
+    @Synchronized
     fun render(out: FloatArray, frames: Int) {
         java.util.Arrays.fill(out, 0, frames, 0f)
         for (voice in voices) voice.render(out, 0, frames)
@@ -178,6 +190,7 @@ class PianoSynth(
     }
 
     /** Renders [frames] stereo frames into [out] (left, right, left, right, …). */
+    @Synchronized
     fun renderStereo(out: FloatArray, frames: Int) {
         val needed = frames * 2
         if (mono.size < frames) mono = FloatArray(frames)
@@ -197,6 +210,7 @@ class PianoSynth(
 
     private var mono = FloatArray(0)
 
+    @Synchronized
     fun reset() {
         voices.clear()
         stolenCount = 0

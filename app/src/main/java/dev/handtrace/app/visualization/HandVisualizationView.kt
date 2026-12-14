@@ -41,6 +41,23 @@ class HandVisualizationView(context: Context) : GLSurfaceView(context) {
         }
     }
 
+    /**
+     * Camera pose for the virtual scene: looking at the keyboard from the user's side.
+     *
+     * In environment coordinates the camera is at z = 0 and the scene is further away, so the orbit has to
+     * start on the −z side (yaw 145°) — otherwise the first thing a user sees is the back of the keyboard.
+     */
+    fun resetCameraForEnvironment() {
+        queueEvent {
+            renderer.yawDeg = 145f
+            renderer.pitchDeg = 8f
+            renderer.distanceMm = 620f
+        }
+    }
+
+    /** Measured render rate of the GL surface, for the performance panel. */
+    val renderFps: Double get() = renderer.renderFps
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
