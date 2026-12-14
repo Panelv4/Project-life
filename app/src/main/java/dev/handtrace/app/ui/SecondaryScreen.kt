@@ -60,11 +60,18 @@ fun SecondaryScreen(
 
         Box(modifier = Modifier.fillMaxWidth().height(220.dp)) {
             AndroidView(
-                factory = { context -> PreviewView(context).also { controller.attachPreview(it) } },
+                factory = { context -> controller.cachedPreviewView(context) },
+                update = { view -> controller.attachPreview(view) },
                 modifier = Modifier.fillMaxWidth().height(220.dp),
             )
         }
         ErrorBanner(state.cameraError)
+        PipelineHealthCard(
+            snapshot = state.lifecycle,
+            stage = state.stalledStage,
+            onRecover = { controller.recoverPipeline() },
+            title = "Capture pipeline",
+        )
 
         SectionCard(title = "Tablet connection") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

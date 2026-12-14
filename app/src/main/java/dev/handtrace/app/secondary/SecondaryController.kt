@@ -15,6 +15,7 @@ import dev.handtrace.app.core.AppSettings
 import dev.handtrace.app.networking.SecondaryClient
 import dev.handtrace.app.tracking.MediaPipeHandTracker
 import dev.handtrace.core.diagnostics.FpsCounter
+import dev.handtrace.core.lifecycle.TrackingLifecycle
 import dev.handtrace.core.diagnostics.RollingStat
 import dev.handtrace.core.model.HandObservation
 import dev.handtrace.core.protocol.CalibrationCommandPacket
@@ -25,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -44,6 +46,9 @@ class SecondaryController(
 ) : SecondaryClient.Listener {
 
     data class State(
+        val lifecycle: TrackingLifecycle.Snapshot? = null,
+        val transitions: List<TrackingLifecycle.Transition> = emptyList(),
+        val lastDetectionAtMs: Long = 0L,
         val cameraRunning: Boolean = false,
         val cameraError: String? = null,
         val cameraLabel: String = "",
@@ -63,13 +68,31 @@ class SecondaryController(
         val meanConfidence: Double = 0.0,
         val lastObservation: HandObservation? = null,
         val bytesPerSecond: Double = 0.0,
-        val calibrationMode: Boolean = false,
         val boardsDetected: Int = 0,
         val lastDetectionInfo: String = "",
         val diagnostics: List<String> = emptyList(),
         val modelDelegate: String = "",
         val trackingLatencyMs: Double = Double.NaN,
-    )
+    ) {
+        /** Derived from the lifecycle, never set directly. */
+        val calibrationMode: Boolean get() = lifecycle?.state?.let { state ->
+            state == TrackingLifecycle.TrackingState.CALIBRATION_PREPARATION ||
+                state == TrackingLifecycle.TrackingState.CALIBRATION_CAPTURE ||
+                state == TrackingLifecycle.TrackingState.CALIBRATION_PROCESSING ||
+                state == TrackingLifecycle.TrackingState.CALIBRATION_COMPLETE
+        } ?: false
+
+        val stalledStage: TrackingLifecycle.RecoveryStage?
+            get() {
+                val snapshot = lifecycle ?: return null
+                val unhealthy = snapshot.state == TrackingLifecycle.TrackingState.ERROR ||
+                    snapshot.state == TrackingLifecycle.TrackingState.TRACKING_RECOVERY
+                return if (unhealthy && snapshot.stage != TrackingLifecycle.RecoveryStage.NONE) snapshot.stage else null
+            }
+
+        val stateLabel: String
+            get() = lifecycle?.state?.name?.replace('_', ' ')?.lowercase() ?: "idle"
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -83,57 +106,236 @@ class SecondaryController(
     private val transmissionFps = FpsCounter()
     private val latency = RollingStat(120)
     private var statusJob: Job? = null
+    private var watchdog: Job? = null
     private var calibrationFrameId = 0L
     private var lastStatusSentNs = 0L
+    private var trackerDrops = 0L
+    private var trackerFailureStreak = 0
+    private var executingCommands = false
 
-    // ------------------------------------------------------------------ lifecycle
+    private val machine = TrackingLifecycle()
+
+    private val frameListener = object : CameraController.FrameListener {
+        override fun onImageAvailable(image: ImageProxy) = handleFrame(image)
+    }
+
+    // ------------------------------------------------------------------ lifecycle ownership
+
+    private fun nowMs(): Long = SystemClock.elapsedRealtime()
+
+    private var cachedPreview: PreviewView? = null
+
+    /**
+     * A single PreviewView per controller lifetime. Compose destroys and recreates the preview
+     * composable whenever the user changes tab; handing Compose the same view back makes that a
+     * surface re-attach instead of a camera restart.
+     */
+    fun cachedPreviewView(context: Context): PreviewView {
+        val existing = cachedPreview
+        if (existing != null && existing.parent == null) return existing
+        return PreviewView(context).also { cachedPreview = it }
+    }
 
     fun attachPreview(view: PreviewView) {
         previewView = view
-        if (_state.value.cameraRunning) bindCamera()
+        // Re-points the surface only: the analysis session and the landmarker keep running, so
+        // leaving and re-entering the capture screen cannot starve the tracker of frames.
+        camera.attachPreview(view)
     }
 
     fun start() {
-        tracker.deviceId = deviceId
-        tracker.onObservation = { observation, latencyNs, _ -> handleObservation(observation, latencyNs) }
-        tracker.onError = { message -> log("tracker: $message") }
-        val started = tracker.start(settings.current.numHands)
-        _state.update { it.copy(modelDelegate = if (started) tracker.delegate else "unavailable") }
-        if (!started) log("hand landmarker could not be started")
+        if (machine.running) {
+            log("start() ignored: the secondary pipeline is already running")
+            return
+        }
+        configureTracker()
         OpenCvBootstrap.initialize()
-        bindCamera()
+        machine.start(nowMs())
+        executeLifecycleCommands()
+        startWatchdog()
+        publishLifecycle()
         startStatusLoop()
         val host = settings.current.lastServerHost
         if (host.isNotBlank()) connect(host)
+        log("pipeline started: ${machine.state} (sink ${machine.frameSink})")
     }
 
     fun stop() {
+        watchdog?.cancel()
+        watchdog = null
         statusJob?.cancel()
         statusJob = null
-        camera.unbind()
+        machine.shutdown(nowMs())
+        executeLifecycleCommands()
         client?.disconnect()
         client = null
-        tracker.close()
-        _state.update { it.copy(cameraRunning = false, connected = false) }
+        previewView = null
+        _state.update {
+            it.copy(
+                cameraRunning = false,
+                connected = false,
+                lastObservation = null,
+                lastDetectionInfo = "",
+            )
+        }
+        publishLifecycle()
+        log("pipeline stopped: all resources released")
     }
 
-    private fun bindCamera() {
-        val view = previewView ?: return
+    fun onAppBackground() {
+        machine.onSuspend(nowMs())
+        publishLifecycle()
+    }
+
+    fun onAppForeground() {
+        machine.onResume(nowMs())
+        publishLifecycle()
+        log("foreground: verifying the camera pipeline")
+    }
+
+    fun recoverPipeline() {
+        if (!machine.running) {
+            start()
+            return
+        }
+        machine.recover(nowMs(), "recovery requested")
+        executeLifecycleCommands()
+        publishLifecycle()
+        log("manual recovery requested")
+    }
+
+    private fun configureTracker() {
+        tracker.deviceId = deviceId
+        tracker.onObservation = { observation, latencyNs, _ -> handleObservation(observation, latencyNs) }
+        tracker.onNoHand = { _, latencyNs ->
+            latency.add(latencyNs / 1e6)
+            noteDetectorAlive(nowMs())
+        }
+        tracker.onError = { message ->
+            log("tracker: $message")
+            val fatal = message.startsWith("detectAsync failed") ||
+                message.startsWith("MediaPipe error") ||
+                message.contains("could not create")
+            if (fatal) {
+                trackerFailureStreak++
+                if (trackerFailureStreak >= TRACKER_FAILURES_BEFORE_RECOVERY) {
+                    trackerFailureStreak = 0
+                    machine.onTrackerFailure(nowMs(), message)
+                    executeLifecycleCommands()
+                    publishLifecycle()
+                }
+            }
+        }
+        _state.update { it.copy(modelDelegate = tracker.delegate) }
+    }
+
+    private fun startWatchdog() {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            while (isActive) {
+                machine.tick(nowMs())
+                executeLifecycleCommands()
+                publishLifecycle()
+                delay(WATCHDOG_INTERVAL_MS)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun executeLifecycleCommands() {
+        if (executingCommands) return
+        executingCommands = true
+        try {
+            var round = 0
+            while (round < MAX_COMMAND_ROUNDS) {
+                val commands = machine.takeCommands()
+                if (commands.isEmpty()) break
+                val now = nowMs()
+                for (command in commands) {
+                    val succeeded = try {
+                        executeCommand(command)
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "lifecycle command $command failed", t)
+                        false
+                    }
+                    machine.onCommandResult(command, succeeded, now, "$command failed")
+                }
+                round++
+            }
+        } finally {
+            executingCommands = false
+        }
+    }
+
+    private fun executeCommand(command: TrackingLifecycle.LifecycleCommand): Boolean = when (command) {
+        TrackingLifecycle.LifecycleCommand.BIND_CAMERA -> bindCamera()
+        TrackingLifecycle.LifecycleCommand.UNBIND_CAMERA -> {
+            camera.unbind()
+            _state.update { it.copy(cameraRunning = false) }
+            true
+        }
+        TrackingLifecycle.LifecycleCommand.START_TRACKER,
+        TrackingLifecycle.LifecycleCommand.RESTART_TRACKER,
+        -> startTracker()
+        TrackingLifecycle.LifecycleCommand.STOP_TRACKER -> {
+            tracker.close()
+            true
+        }
+        TrackingLifecycle.LifecycleCommand.START_CALIBRATION_COLLECTION -> {
+            calibrationFrameId = 0L
+            _state.update { it.copy(boardsDetected = 0, lastDetectionInfo = "capturing board views") }
+            true
+        }
+        TrackingLifecycle.LifecycleCommand.STOP_CALIBRATION_COLLECTION -> true
+        // The phone has no peer to notify; the commands are accepted and do nothing.
+        TrackingLifecycle.LifecycleCommand.NOTIFY_PEER_CAPTURE,
+        TrackingLifecycle.LifecycleCommand.NOTIFY_PEER_IDLE,
+        -> true
+        TrackingLifecycle.LifecycleCommand.RESET_PIPELINE -> {
+            _state.update { it.copy(lastObservation = null, handDetected = false) }
+            true
+        }
+    }
+
+    private fun startTracker(): Boolean {
+        tracker.close()
+        val started = tracker.start(settings.current.numHands)
+        _state.update { it.copy(modelDelegate = if (started) tracker.delegate else "unavailable") }
+        if (!started) log("hand landmarker could not be started")
+        return started
+    }
+
+    private fun bindCamera(): Boolean {
+        val configuration = settings.current.secondaryConfiguration()
         camera.bind(
-            previewView = view,
-            configuration = settings.current.secondaryConfiguration(),
-            listener = object : CameraController.FrameListener {
-                override fun onImageAvailable(image: ImageProxy) = handleFrame(image)
-            },
+            previewView = previewView,
+            configuration = configuration,
+            listener = frameListener,
             onError = { message ->
                 _state.update { it.copy(cameraError = message) }
                 log("camera: $message")
+                machine.onCameraFailure(nowMs(), message)
+                executeLifecycleCommands()
+                publishLifecycle()
             },
         )
         _state.update {
             it.copy(
                 cameraRunning = true,
-                cameraLabel = "${settings.current.secondaryConfiguration().label} ${camera.cameraId}",
+                cameraError = null,
+                cameraLabel = "${configuration.label} ${camera.cameraId}",
+            )
+        }
+        return true
+    }
+
+    private fun publishLifecycle(now: Long = nowMs()) {
+        val snapshot = machine.snapshot(now)
+        _state.update {
+            it.copy(
+                lifecycle = snapshot,
+                transitions = machine.history,
+                cameraRunning = snapshot.resources.cameraBound,
             )
         }
     }
@@ -198,51 +400,81 @@ class SecondaryController(
     // ------------------------------------------------------------------ frames
 
     private fun handleFrame(image: ImageProxy) {
+        val now = nowMs()
+        machine.onFrame(now)
         val (captureNs, source) = FrameTimestamps.captureTimestamp(image)
         val nowNs = SystemClock.elapsedRealtimeNanos()
         captureFps.tick(nowNs)
         _state.update { it.copy(captureFps = captureFps.rate) }
 
-        if (_state.value.calibrationMode) {
-            calibrationFrameId++
-            val observation = detector.detect(
-                image = image,
-                target = settings.current.checkerboardTarget(),
-                deviceId = deviceId,
-                frameId = calibrationFrameId,
-                captureTimestampNs = captureNs,
-                rotationDegrees = image.imageInfo.rotationDegrees,
-            )
-            if (observation != null) {
-                val sent = client?.sendCalibrationFrame(observation) == true
-                _state.update {
-                    it.copy(
-                        boardsDetected = it.boardsDetected + 1,
-                        lastDetectionInfo = if (sent) {
-                            "board detected (${observation.cornerCount} corners) and sent"
-                        } else {
-                            "board detected but not connected"
-                        },
-                    )
+        when (machine.frameSink) {
+            TrackingLifecycle.FrameSink.CHECKERBOARD -> {
+                calibrationFrameId++
+                val observation = detector.detect(
+                    image = image,
+                    target = settings.current.checkerboardTarget(),
+                    deviceId = deviceId,
+                    frameId = calibrationFrameId,
+                    captureTimestampNs = captureNs,
+                    rotationDegrees = image.imageInfo.rotationDegrees,
+                )
+                if (observation != null) {
+                    val sent = client?.sendCalibrationFrame(observation) == true
+                    _state.update {
+                        it.copy(
+                            boardsDetected = it.boardsDetected + 1,
+                            lastDetectionInfo = if (sent) {
+                                "board detected (${observation.cornerCount} corners) and sent"
+                            } else {
+                                "board detected but not connected"
+                            },
+                        )
+                    }
+                    machine.onObservation(now)
+                    machine.onUiDispatch(now)
                 }
             }
-            return
+            TrackingLifecycle.FrameSink.TRACKER -> {
+                val configuration = camera.configuration ?: settings.current.secondaryConfiguration()
+                val accepted = tracker.submitFrame(
+                    image = image,
+                    captureTimestampNs = captureNs,
+                    timestampSource = source,
+                    rotationDegrees = image.imageInfo.rotationDegrees,
+                    isFrontFacing = configuration.lensFacing == CameraSelector.LENS_FACING_FRONT,
+                    receivedAtNs = nowNs,
+                )
+                if (accepted) {
+                    trackerDrops = 0
+                } else {
+                    trackerDrops++
+                    if (trackerDrops == 1L || trackerDrops % 30 == 0L) {
+                        log("hand tracker rejected a frame ($trackerDrops in a row, ready=${tracker.isReady})")
+                    }
+                    if (trackerDrops >= TRACKER_DROPS_BEFORE_RECOVERY) {
+                        trackerDrops = 0
+                        machine.onTrackerFailure(now, "the hand tracker rejected every frame")
+                        executeLifecycleCommands()
+                        publishLifecycle()
+                    }
+                }
+            }
+            TrackingLifecycle.FrameSink.NONE -> Unit
         }
+    }
 
-        val config = camera.configuration ?: settings.current.secondaryConfiguration()
-        tracker.submitFrame(
-            image = image,
-            captureTimestampNs = captureNs,
-            timestampSource = source,
-            rotationDegrees = image.imageInfo.rotationDegrees,
-            isFrontFacing = config.lensFacing == CameraSelector.LENS_FACING_FRONT,
-            receivedAtNs = nowNs,
-        )
+    private fun noteDetectorAlive(now: Long) {
+        machine.onObservation(now)
+        machine.onUiDispatch(now)
+        _state.update { it.copy(lastDetectionAtMs = now) }
     }
 
     private fun handleObservation(observation: HandObservation, latencyNs: Long) {
+        if (!machine.mayFeedTracker) return
+        trackerFailureStreak = 0
         latency.add(latencyNs / 1e6)
         transmissionFps.tick(SystemClock.elapsedRealtimeNanos())
+        noteDetectorAlive(nowMs())
         val meanConfidence = if (observation.landmarks.isEmpty()) 0.0 else observation.landmarks.sumOf { it.confidence } / observation.landmarks.size
         val sent = client?.sendObservation(observation) == true
         _state.update {
@@ -261,9 +493,27 @@ class SecondaryController(
 
     // ------------------------------------------------------------------ calibration mode
 
+    /**
+     * Tablet-requested calibration toggle. Routed through the lifecycle so the frame stream is handed
+     * between the tracker and the board detector exactly once, and so leaving calibration always
+     * returns through verified recovery instead of merely clearing a flag.
+     */
     fun setCalibrationMode(active: Boolean) {
-        _state.update { it.copy(calibrationMode = active, boardsDetected = 0) }
-        log(if (active) "calibration mode: showing the board to the phone camera" else "calibration mode off")
+        if (active) {
+            if (!machine.enterCalibration(nowMs())) {
+                log("calibration not started: pipeline is ${machine.state}")
+                return
+            }
+            executeLifecycleCommands()
+            machine.calibrationCaptureReady(nowMs())
+            executeLifecycleCommands()
+            log("calibration mode: showing the board to the phone camera")
+        } else {
+            machine.cancelCalibration(nowMs(), "tablet stopped capturing")
+            executeLifecycleCommands()
+            log("calibration mode off")
+        }
+        publishLifecycle()
     }
 
     // ------------------------------------------------------------------ client callbacks
@@ -317,5 +567,9 @@ class SecondaryController(
     companion object {
         private const val TAG = "SecondaryController"
         private const val MAX_DIAGNOSTICS = 120
+        private const val WATCHDOG_INTERVAL_MS = 100L
+        private const val MAX_COMMAND_ROUNDS = 3
+        private const val TRACKER_FAILURES_BEFORE_RECOVERY = 3
+        private const val TRACKER_DROPS_BEFORE_RECOVERY = 30L
     }
 }

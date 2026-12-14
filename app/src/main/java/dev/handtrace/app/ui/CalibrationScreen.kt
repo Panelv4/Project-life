@@ -53,6 +53,13 @@ fun CalibrationScreen(
             TextButton(onClick = onBack) { Text("Back") }
         }
 
+        PipelineHealthCard(
+            snapshot = master.lifecycle,
+            stage = master.stalledStage,
+            onRecover = { controller.recoverPipeline() },
+            title = "Pipeline during calibration",
+        )
+
         SectionCard(
             title = "Step 1 · Checkerboard",
             subtitle = "Inner corners ${settingsValue.targetColumns} × ${settingsValue.targetRows}, square ${settingsValue.squareSizeMm} mm",

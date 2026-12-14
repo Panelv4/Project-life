@@ -96,14 +96,20 @@ private fun TrackTab(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
+            // The controller owns a single PreviewView instance: switching tabs only re-attaches the
+            // surface, it never restarts the camera session.
             AndroidView(
-                factory = { context ->
-                    PreviewView(context).also { controller.attachPreview(it) }
-                },
+                factory = { context -> controller.cachedPreviewView(context) },
+                update = { view -> controller.attachPreview(view) },
                 modifier = Modifier.fillMaxWidth().height(200.dp),
             )
         }
         ErrorBanner(state.cameraError)
+        PipelineHealthCard(
+            snapshot = state.lifecycle,
+            stage = state.stalledStage,
+            onRecover = { controller.recoverPipeline() },
+        )
 
         SectionCard(title = "Link", subtitle = "WebSocket server on this tablet") {
             Column {
@@ -184,6 +190,18 @@ private fun View3DTab(controller: MasterController, state: MasterController.Stat
             subtitle = if (showFiltered) "filtered display · ${state.filtered?.size ?: 0} points" else "raw measurements · ${state.reconstruction?.validCount ?: 0} points",
         ) {
             Column {
+                if (state.latest == null) {
+                    InfoBanner(
+                        if (state.lifecycle?.state == dev.handtrace.core.lifecycle.TrackingLifecycle.TrackingState.TRACKING_RECOVERY ||
+                            state.lifecycle?.state == dev.handtrace.core.lifecycle.TrackingLifecycle.TrackingState.ERROR
+                        ) {
+                            "No reconstruction yet: the pipeline is recovering (${state.stateLabel}). Nothing is being interpolated."
+                        } else {
+                            "No reconstruction yet: waiting for a calibrated stereo pair. Nothing is being interpolated."
+                        },
+                        color = HandTraceAmber,
+                    )
+                }
                 HandVisualization(modifier = Modifier.fillMaxWidth().height(320.dp)) { view ->
                     viewHolder.value = view
                 }
