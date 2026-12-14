@@ -19,7 +19,7 @@ states plainly where verification was impossible in this environment.
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
 | Automated tests | 154 (150 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
-| Latest green run | GitHub Actions run `49258762195` (commit `1f2e364`) |
+| Latest green run | GitHub Actions run `49259720647` (commit `2669ec7`) |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
 | Bundled model | `app/src/main/assets/hand_landmarker.task`, 7,819,105 B, sha256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
@@ -348,8 +348,8 @@ unhealthy — the exact failing stage with a "Rebuild pipeline" button.
 | `TrackingLifecycleTest` (21 tests) | duplicate start; **50 enter/exit calibration cycles**; cancel; incomplete capture; failed solve; solve timeout → `ERROR` → recovery; camera stall → rebind; detector stall (frames but no observations) → tracker rebuild **without** rebinding the camera; UI-dispatch stall; recovery exhaustion naming the stage; failed camera bind as a lifecycle event; background/foreground; phone disconnect/reconnect; camera death during calibration; frame-consumer exclusivity; manual recovery from **every** stage; calibration refused from `ERROR`; invalid events ignored; shutdown releases every resource; transition log contiguity |
 | `TrackingLifecycleSequenceTest` (3 tests) | **120 seeded random sequences** (2 400+ actions: start/tick/frames/enter/capture/solve/fail/cancel/camera failure/tracker failure/peer connect+disconnect/background/foreground/recover/shutdown/silent stall) asserting ownership invariants after *every* action and requiring each sequence to reach verified live tracking again; 200 rapid calibration toggles; 60-step alternating camera/detector failure loop |
 
-Suite totals: **154 automated tests (150 `:core`, 4 `:app`)**, all green in run `49258762195` at commit
-`1f2e364`. The randomised sequences caught two real defects that the scenario tests did not (a failure
+Suite totals: **154 automated tests (150 `:core`, 4 `:app`)**, all green in run `49259720647` at commit
+`2669ec7`. The randomised sequences caught two real defects that the scenario tests did not (a failure
 event resurrecting resources on a stopped pipeline; the recovery stage misreporting), which is the
 point of having them.
 
