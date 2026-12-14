@@ -289,6 +289,22 @@ private fun DiagnosticsTab(controller: MasterController, state: MasterController
                 StatRow("OpenCV", if (state.openCvReady) "loaded" else "unavailable")
             }
         }
+        SectionCard(
+            title = "Pipeline transitions",
+            subtitle = "every state change with its reason — this is the log to read when the hand stops",
+        ) {
+            val transitions = state.transitions
+            if (transitions.isEmpty()) {
+                Text("no transitions recorded yet", style = MaterialTheme.typography.bodySmall)
+            } else {
+                MessageList(
+                    transitions.takeLast(24).map { transition ->
+                        "${transition.atMs} ms: ${transition.from.name} → ${transition.to.name} · ${transition.reason}"
+                    }.reversed(),
+                    max = 24,
+                )
+            }
+        }
         SectionCard(title = "Event log") {
             MessageList(state.diagnostics.reversed(), max = 20)
         }

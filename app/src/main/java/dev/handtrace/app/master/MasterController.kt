@@ -447,10 +447,19 @@ class MasterController(
 
     private fun publishLifecycle(now: Long = nowMs()) {
         val snapshot = machine.snapshot(now)
-        _state.update {
-            it.copy(
+        val history = machine.history
+        _state.update { current ->
+            current.copy(
                 lifecycle = snapshot,
-                transitions = machine.history,
+                // Only replace the list when it actually changed: it is copied into the UI on every
+                // watchdog tick and copying 256 entries 10x/s for nothing is pure garbage.
+                transitions = if (current.transitions.size == history.size &&
+                    current.transitions.lastOrNull() == history.lastOrNull()
+                ) {
+                    current.transitions
+                } else {
+                    history
+                },
                 cameraRunning = snapshot.resources.cameraBound,
             )
         }

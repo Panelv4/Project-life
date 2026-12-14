@@ -145,6 +145,18 @@ fun SecondaryScreen(
             LandmarkOverlay2D(state.lastObservation, pointColor = HandTraceTeal)
         }
 
+        SectionCard(title = "Pipeline transitions", subtitle = "every capture/calibration state change") {
+            if (state.transitions.isEmpty()) {
+                Text("no transitions recorded yet", style = MaterialTheme.typography.bodySmall)
+            } else {
+                MessageList(
+                    state.transitions.takeLast(16).map { transition ->
+                        "${transition.atMs} ms: ${transition.from.name} → ${transition.to.name} · ${transition.reason}"
+                    }.reversed(),
+                    max = 16,
+                )
+            }
+        }
         SectionCard(title = "Diagnostics") {
             MessageList(state.diagnostics.reversed(), max = 15)
         }
