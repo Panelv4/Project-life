@@ -35,6 +35,9 @@ fingertip.
   recordings.
 * **Virtual interaction environment (v0.4.0)**: metric scene (position/orientation/scale, analytic
   collision), per-fingertip press engine with hysteresis, dwell times and tracking-loss handling, an
+* **Single-device mode (v0.4.0)**: the same environment runs on one tablet — no second phone, no
+  network, no calibration — with depth estimated from a palm-size prior and every coordinate labelled
+  `MONOCULAR` so it can never be read as a measurement.
   8-key virtual piano with polyphonic audio, grab/move/rotate/resize of solid objects, and a Scene tab
   that shows the hand, the scene, the live key state, tracking confidence and measured latencies.
 * Full Compose UI usable on phone and tablet.

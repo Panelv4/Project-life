@@ -109,3 +109,11 @@ Threading:
   without a camera and why a tool cannot fabricate a touch.
 * **Tools own their objects; the engine owns the rules** — adding a piano key, a button or a new instrument
   never touches the interaction or collision code.
+
+### Single-device path
+
+`MonocularReconstructor` sits beside `StereoReconstructor` and produces the same `HandReconstruction`
+type, in the same camera-optical frame, carrying `mode = MONOCULAR`. Nothing downstream branches on the
+mode except the places that must not lie about it (the Scene tab, the recorded frame, the dataset CSV).
+`ReconstructionPipeline.submitMonocular` reuses the filter, joint angles and motion analyser unchanged,
+which is the point: the environment cannot tell a monocular frame from a stereo one except by its mode.

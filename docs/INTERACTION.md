@@ -211,3 +211,50 @@ These need the two physical devices and are reported as pending in `FINAL_REPORT
 * audio latency through a real speaker/headphone path;
 * phone/camera placement ergonomics for the keyboard (the default puts it 550 mm in front of the tablet);
 * behaviour with a real 30–60 fps MediaPipe stream, including multi-second occlusions.
+
+## 11. Single-device mode (monocular)
+
+Everything above assumes two calibrated cameras. One tablet should also be enough to try the environment,
+so there is a second reconstruction path that needs exactly one camera and no network.
+
+**What it does.** The only dimensional quantity a single camera cannot observe is depth. A known palm
+size fixes the *scale* of the whole hand:
+
+```
+span_norm   = ‖ n(index MCP) − n(pinky MCP) ‖        # n = undistorted normalised image point
+scale_mm    = 85 mm / span_norm                       # distance to the palm plane
+point_i     = scale_mm · (n_x, n_y, 1)                # every landmark on its own ray
+```
+
+Two palm axes are measured — width (index MCP ↔ pinky MCP, 85 mm) and length (wrist ↔ middle MCP, 95 mm) —
+and the **smaller** implied scale is used. Foreshortening can only shorten an apparent span, and a shorter
+span implies a *larger* scale, so rotation always inflates an estimate and the smaller of the two is the
+least biased. The estimate is smoothed with an exponential filter (weight 0.35) and re-acquired outright
+after a gap longer than 400 ms or a jump larger than 35 %, which is what keeps a re-appearing hand from
+being dragged across the room.
+
+**What it costs.** The palm prior is a prior: a hand 10 % wider than assumed is placed 10 % too far away,
+and every distance *inside* the hand is scaled by the same factor. That is why a press still works — it is
+a relative motion of a few millimetres — while the hand's absolute distance can be wrong by 5 cm or more.
+A hand rotated about *both* axes has no escape hatch: yaw 45° then pitch 45° measures +15 %, the other
+order +26 %, and a grid of yaw/pitch up to 90° peaks at +46 % near edge-on, where the palm is barely
+visible anyway. Nothing in the image reveals that inflation, which is exactly why the mode label travels
+with every frame. These numbers are measured, not guessed: `MonocularReconstructionTest` asserts the good
+cases *and* the two-axis case.
+
+**How the app refuses to confuse it with a measurement.**
+
+| surface | stereo | single-device |
+|---|---|---|
+| `HandReconstruction.mode` | `STEREO` | `MONOCULAR`, `estimatedScaleMm` filled in |
+| reliability | `GOOD`/`WARNING` | `NOT_PAIRED` (there is no pair) |
+| per-landmark re-projection residual | measured in both cameras | **absent** (`NaN`) — a residual against the camera that produced the input is 0 by construction and would prove nothing |
+| recorded frame | `reconstructionMode: "STEREO"` | `"MONOCULAR"` + `estimatedScaleMm` |
+| Scene tab | pair reliability | "depth is estimated from a palm-size prior" + live palm distance |
+
+**Intrinsics.** A ray needs a focal length. If a calibration exists on the tablet, its primary intrinsics
+are used. If not, the mode falls back to a pinhole model from an assumed horizontal field of view (65° by
+default) and *says so* on the Scene tab, because that assumption feeds the same depth estimate.
+
+**Turning it on.** Scene → *Single-device mode* → *run without the second device*. The second
+phone is then not needed at all: no server, no clock model, no pairing, no calibration.

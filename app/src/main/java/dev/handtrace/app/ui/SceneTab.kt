@@ -111,6 +111,33 @@ fun SceneTab(
             }
         }
 
+        SectionCard(
+            title = "Single-device mode",
+            subtitle = "one tablet, no second phone — depth is estimated from a palm-size prior, not measured",
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ToggleRow("run without the second device", current.singleDeviceMode) { checked ->
+                    settings.update { it.copy(singleDeviceMode = checked) }
+                    controller.applySettings()
+                }
+                if (current.singleDeviceMode) {
+                    StatRow("intrinsics", state.monocularIntrinsics.ifEmpty { "—" })
+                    val estimate = state.latest?.reconstruction?.estimatedScaleMm
+                    StatRow(
+                        "estimated palm distance",
+                        if (estimate != null && estimate.isFinite()) "%.0f mm".format(estimate) else "—",
+                    )
+                    Text(
+                        "Every coordinate in this mode is an estimate scaled from an assumed %.0f mm palm. A press " +
+                            "is a relative motion and survives a wrong prior; the hand's absolute distance does not, " +
+                            "so the keys may sit nearer or further than your hand actually is.".format(current.monocularPalmWidthMm),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         PianoStripCard(controller, snapshot)
 
         SectionCard(title = "Interaction") {

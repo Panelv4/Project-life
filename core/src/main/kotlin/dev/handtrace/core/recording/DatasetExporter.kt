@@ -71,7 +71,7 @@ object DatasetExporter {
                 "mean_confidence", "wrist_speed_mm_s", "mean_fingertip_speed_mm_s",
                 "hand_span_mm", "palm_width_mm", "wrist_roll_deg", "wrist_pitch_deg", "wrist_yaw_deg",
                 "primary_frame_id", "secondary_frame_id", "primary_capture_ns", "secondary_capture_ns",
-                "end_to_end_ms",
+                "end_to_end_ms", "reconstruction_mode", "estimated_scale_mm",
             ).joinToString(","),
         ).append('\n')
 
@@ -111,6 +111,8 @@ object DatasetExporter {
                 f.primary?.captureTimestampNs?.toString() ?: "",
                 f.secondary?.captureTimestampNs?.toString() ?: "",
                 num(f.performance?.endToEndMs),
+                f.reconstructionMode,
+                num(f.estimatedScaleMm),
             )
             sb.append(row.joinToString(",")).append('\n')
         }

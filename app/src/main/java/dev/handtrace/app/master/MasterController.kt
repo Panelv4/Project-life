@@ -97,6 +97,10 @@ class MasterController(
         val separationMs: Double = Double.NaN,
         val trackingFps: Double = 0.0,
         val latest: ReconstructionPipeline.Output? = null,
+        /** Single-device (monocular) mode is on: one camera, no second phone, estimated depth. */
+        val singleDeviceMode: Boolean = false,
+        /** Where the monocular intrinsics came from, for the status line. */
+        val monocularIntrinsics: String = "",
         /** Virtual environment snapshot: scene, interaction state, audio and measured latencies. */
         val environment: EnvironmentBridge.Snapshot? = null,
         val pipelineMessage: String = "",
@@ -500,6 +504,38 @@ class MasterController(
         pipeline.setPairingPolicy(settings.current.pairingPolicy())
         pipeline.setReconstructionPolicy(settings.current.reconstructionPolicy())
         pipeline.setFilterSettings(settings.current.filterSettings())
+        applyMonocularSettings()
+    }
+
+    /**
+     * Single-device mode wiring.
+     *
+     * Intrinsics come from the calibration loaded on this tablet when there is one, because intrinsics are
+     * a property of the camera and a stereo bundle happens to carry them. Without a calibration the mode
+     * falls back to approximate intrinsics from an assumed field of view — and says so in the status line,
+     * because that assumption goes straight into the depth estimate.
+     */
+    private fun applyMonocularSettings() {
+        val current = settings.current
+        val enabled = current.singleDeviceMode
+        val bundle = if (enabled) calibrationStorage.active() else null
+        val camera = when {
+            !enabled -> null
+            bundle != null -> bundle.primaryModel
+            else -> current.approximateCameraModel(current.targetWidth, current.targetHeight)
+        }
+        pipeline.setMonocular(enabled, camera, current.monocularPolicy())
+        val description = when {
+            !enabled -> ""
+            camera == null -> ""
+            bundle != null -> "calibrated fx=%.0f px, %.0f×%.0f".format(
+                camera.intrinsics.fx, camera.intrinsics.imageWidth, camera.intrinsics.imageHeight,
+            )
+            else -> "approximate fx=%.0f px (%.0f° h-FOV assumed)".format(
+                camera.intrinsics.fx, current.approximateHorizontalFovDeg,
+            )
+        }
+        _state.update { it.copy(singleDeviceMode = enabled, monocularIntrinsics = description) }
     }
 
     fun loadActiveCalibration() {
@@ -635,7 +671,10 @@ class MasterController(
     fun publish(output: ReconstructionPipeline.Output, nowNs: Long) {
         reconstructionMs.add(output.reconstructionMs)
         separationStat.add(output.reconstruction.separationNs / 1e6)
-        endToEndMs.add((nowNs - output.secondary.commonTimelineNs) / 1e6)
+        // In single-device mode there is no second clock: the only honest end-to-end figure is capture to
+        // publish on this device, which is exactly what primary.commonTimelineNs gives.
+        val endToEndReferenceNs = output.secondary?.commonTimelineNs ?: output.primary.commonTimelineNs
+        endToEndMs.add((nowNs - endToEndReferenceNs) / 1e6)
         recorder.offer(output)
         environmentBridge.onReconstruction(output, nowNs)
         _state.update {

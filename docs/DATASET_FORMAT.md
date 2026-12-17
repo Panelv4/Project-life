@@ -113,3 +113,16 @@ dataset.frames.first().landmarks.filter { it.isValid }
 ```
 
 The core module has no Android dependency, so the same parser works in a JVM notebook.
+
+### Reconstruction mode (added for single-device mode)
+
+| field | where | meaning |
+|---|---|---|
+| `reconstructionMode` | frame JSON | `"STEREO"` (default, omitted when encoding defaults) or `"MONOCULAR"` |
+| `estimatedScaleMm` | frame JSON | palm-plane distance the monocular prior settled on; absent for stereo frames |
+| `reconstruction_mode` | `frames.csv` | the same value as a column, after `end_to_end_ms` |
+| `estimated_scale_mm` | `frames.csv` | the same number, empty for stereo frames |
+
+A `MONOCULAR` frame's millimetre values are **estimates** scaled from a palm-size prior, not triangulated
+measurements. The mode travels with every frame so that no dataset, spreadsheet or downstream script can
+mistake one for the other. See `INTERACTION.md` §11.

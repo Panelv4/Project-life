@@ -316,7 +316,7 @@ private fun DiagnosticsTab(controller: MasterController, state: MasterController
                     StatRow("primary frame", "${output.reconstruction.primary?.observation?.frameId ?: -1}")
                     StatRow("secondary frame", "${output.reconstruction.secondary?.observation?.frameId ?: -1}")
                     StatRow("primary ts", "${output.reconstruction.primary?.observation?.captureTimestampNs}")
-                    StatRow("secondary ts (corrected)", "${output.secondary.commonTimelineNs}")
+                    StatRow("secondary ts (corrected)", output.secondary?.commonTimelineNs?.toString() ?: "none (single-device mode)")
                     StatRow("separation", "%.2f ms".format(output.reconstruction.separationNs / 1e6))
                     StatRow("reconstruction time", "%.2f ms".format(output.reconstructionMs))
                     StatRow("reliability", output.reconstruction.reliability.name)

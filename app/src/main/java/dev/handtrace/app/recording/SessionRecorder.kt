@@ -143,7 +143,7 @@ class SessionRecorder(
             reconstruction = output.reconstruction,
             joints = output.joints,
             velocities = output.motion.velocities,
-            secordaryCommonNs = output.secondary.commonTimelineNs,
+            secordaryCommonNs = output.secondary?.commonTimelineNs ?: 0L,
             filteredPoints = output.filtered.points,
             wristSpeedMmPerSec = output.motion.wristSpeedMmPerSec,
             meanFingertipSpeed = output.motion.meanFingertipSpeedMmPerSec,
@@ -154,7 +154,11 @@ class SessionRecorder(
             performance = dev.handtrace.core.recording.PerformanceRecord(
                 reconstructionMs = output.reconstructionMs,
                 endToEndMs = (
-                    (android.os.SystemClock.elapsedRealtimeNanos() - output.reconstruction.secondaryTimelineNs) / 1_000_000.0
+                    (
+                        android.os.SystemClock.elapsedRealtimeNanos() -
+                            (output.reconstruction.secondaryTimelineNs.takeIf { it > 0L }
+                                ?: output.reconstruction.primaryTimelineNs)
+                        ) / 1_000_000.0
                     ).coerceAtLeast(0.0),
             ),
             notes = output.pairReasons,

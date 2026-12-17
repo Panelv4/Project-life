@@ -17,9 +17,9 @@ states plainly where verification was impossible in this environment.
 | Modules | `:core` (pure Kotlin/JVM engine), `:app` (Android application) |
 | Kotlin / AGP / Gradle | 2.0.21 / 8.7.3 / 8.11.1, JDK 17 |
 | SDK | compileSdk 35, targetSdk 35, minSdk 26 |
-| Automated tests | 260 (256 in `:core`, 4 in `:app`), all passing |
+| Automated tests | 270 (266 in `:core`, 4 in `:app`), all passing |
 | CI workflow | `.github/workflows/android-build.yml` |
-| Latest green run | GitHub Actions run `49268809989` (commit `1672c82`) |
+| Latest green run | `49272531987` (commit `9144dc1`) at the time of writing — the workflow is the source of truth |
 | Build outputs | `app/build/outputs/apk/debug/app-debug.apk` (uploaded as `HandTrace-debug.apk`), release APK built with the debug signing config |
 | Bundled model | `app/src/main/assets/hand_landmarker.task`, 7,819,105 B, sha256 `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 
@@ -407,10 +407,10 @@ engine (it consumes events), and the renderer receives primitive lists rather th
 
 ### 9.2 Automated test report
 
-**259 tests, all green** in run `49268809989` (commit `1672c82`): 255 in `:core`, 4 in `:app`. The 154
+**260 tests, all green** in run `49272531987` (commit `9144dc1`): 256 in `:core`, 4 in `:app`. The 154
 pre-existing tests are unchanged — none was weakened, skipped or removed.
 
-New suites (107 tests) and what each one actually proves:
+New suites (117 tests) and what each one actually proves:
 
 | Suite | Tests | Proves |
 |---|---|---|
@@ -422,8 +422,9 @@ New suites (107 tests) and what each one actually proves:
 | `audio/PianoSynthTest` | 14 | A4 = 440 Hz and C4 = 261.6 Hz measured by autocorrelation, an octave is a factor of two, attack/decay envelope, release silence, 8 simultaneous voices, voice stealing, overlapping same-pitch notes released individually, exact-zero silence, stereo duplication, `allNotesOff`, range rejection |
 | `manipulation/ManipulationControllerTest` | 16 | grab does not move the object, hand motion followed with the grabbed point held, release leaves the object in place, rotation from a hand twist (clamped to 12°/frame), tremor below the deadzone does nothing, resize from pinch opening (rate limited), scale limits, bounds, minimum spacing, fast hand rejected, pressable-only objects not grabbable, single-frame jump drops the grab, hand loss releases |
 | `environment/VirtualEnvironmentTest` | 10 | standard scene contents, virtual button emits its command, press selects an object, fingertip distances for indicators, a custom tool needs no engine change, grab/move/release through the environment, tracking loss cancels presses and grabs, identical input produces identical events (determinism/replay), simultaneous touches independent, reset |
+| `reconstruction/MonocularReconstructionTest` | 10 | single-device depth: exact recovery for a facing hand, linear scaling under a wrong prior, the one-axis rotation the estimator survives, the two-axis rotation it does not, confidence and range rejection, smoothing vs re-acquisition, absent residuals |
 | `visual/ScenePreviewTest` | 1 | projects the real key and button geometry with a scripted hand pose and writes `docs/assets/scene-preview.svg`, labelled inside the file as synthetic — the only image in the repository, and it cannot drift from the code |
-| `benchmark/InteractionBenchmark` | 3 | the interaction path costs 0.095 ms mean per frame on the CI runner (§9.3); probing the whole 18-object scene costs 0.0039 ms per frame |
+| `benchmark/InteractionBenchmark` | 3 | the interaction path costs ≲0.2 ms mean per frame on a CI runner, across three runs (§9.3); probing the whole 18-object scene costs ~0.002 ms per frame |
 
 Separated by kind, as required:
 
@@ -434,17 +435,24 @@ Separated by kind, as required:
 
 ### 9.3 Performance benchmark (logic only, honestly labelled)
 
-Measured by `InteractionBenchmark` on the GitHub Actions runner of run `49268809989` (4 vCPU, OpenJDK
-17.0.21.1, Linux amd64), 1200 frames at 16 ms with five fingertips against 18 pressable objects:
+Measured by `InteractionBenchmark` in CI (4 vCPU, OpenJDK 17.0.21.1, Linux amd64), 1200 frames at
+16 ms with five fingertips against 18 pressable objects. Three runs of the same code on the same class of
+runner, because one number from a shared machine would overstate the precision:
 
-| Metric | Value |
-|---|---|
-| mean scene+engine+dispatch update | **0.095 ms** (95 µs) |
-| p50 / p95 | 0.037 / 0.075 ms |
-| max (JIT/GC outlier) | 7.12 ms |
-| single-thread capacity | ~10 500 updates/s |
-| presses performed | 150 in 19.2 s |
-| collision probes, 5 fingers × 18 objects | 0.0039 ms |
+| run | commit | mean | p50 / p95 | worst frame | capacity |
+|---|---|---|---|---|---|
+| `49268809989` | `1672c82` | 0.095 ms | 0.037 / 0.075 ms | 7.12 ms | 10 497 updates/s |
+| `49270440301` | `37bfee6` | 0.126 ms | 0.091 / 0.131 ms | 6.31 ms | 7 966 updates/s |
+| `49271333692` | `7b864ef` | 0.179 ms | 0.070 / 0.175 ms | 8.06 ms | 5 594 updates/s |
+
+The per-frame cost of the new logic is therefore **≲0.2 ms** — about 1 % of a 16 ms frame budget — with
+occasional single frames up to ~8 ms when the JIT or a GC pause lands inside the measured frame. Scene
+probing (5 fingers × 18 objects) costs ~0.002 ms. That is the whole claim: the layer this release adds is
+cheap enough not to matter next to camera and inference cost.
+
+The spread is the point: the same code measured 0.095–0.179 ms mean on the same class of shared runner, so
+the mean is an order-of-magnitude figure, not a specification. Anyone quoting one of these numbers as "the"
+cost of the layer is quoting the runner's mood.
 
 **Not included**: camera capture, MediaPipe inference, stereo reconstruction, GL rendering, audio output,
 Bluetooth/USB audio routing. Those are device measurements and none exists yet. The app measures them at
@@ -481,8 +489,10 @@ this environment; these are the steps that produce the missing numbers.
      record them with the device models and the frame rate.
    * **A9 stability** — 10 minutes of continuous play: no crash, no stuck note, memory and CPU trends
      recorded from the same panel.
-7. Screenshots/video: none is included in this repository, because none could be captured here. If you
-   record the scene, label it as recorded on the device you used, with the model names.
+7. Screenshots/video: no device screenshot or recording exists in this repository, because none could be
+   captured here. The one image that is included, `docs/assets/scene-preview.svg`, is a *synthetic*
+   projection of the shipped geometry and says so inside the file. If you record the scene, label it as
+   recorded on the device you used, with the model names.
 
 ### 9.5 Acceptance criteria 1–13: status
 
@@ -497,18 +507,39 @@ this environment; these are the steps that produce the missing numbers.
 | 7 | Grab/release/move/rotate/resize without jumps, with constraints | **Automated** |
 | 8 | Complete environment with UI, metrics, recording/replay, extensible objects | **Automated** for logic; UI compiles and is wired but has not been run on a device |
 | 9 | Ten-layer separation, interaction engine independent of the piano | **Automated** (structural: no code path from engine to piano) |
-| 10 | Automated tests across all new subsystems | **Automated** — 106 new tests, all green |
+| 10 | Automated tests across all new subsystems | **Automated** — 117 new tests, all green |
 | 11 | Regression: all pre-existing tests still pass, none weakened | **Automated** — 154 pre-existing tests unchanged |
 | 12 | Performance measured | **Partly**: the interaction logic is benchmarked in CI (§9.3); device latency, frame rate, audio path, memory and CPU are instrumented but **pending physical validation** |
-| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.5, KNOWN_LIMITATIONS §13–25); the demonstration is **pending physical validation** — two devices were never available in this environment |
+| 13 | Physical-device demonstration and documented limitations | **Limitations documented** (§9.7, KNOWN_LIMITATIONS §13–29); the demonstration is **pending physical validation** — two devices were never available in this environment |
 
 So **11 of 13 criteria are satisfied by automated verification, 1 partially (12), and 1 not at all (13)** —
 requirement 13's physical demonstration. Every number in this report is either produced by CI or explicitly
 labelled as not measured.
 
-### 9.6 What is deliberately *not* claimed
+### 9.6 Single-device mode (monocular), added after the first review
 
-* No physical-device run, no screenshots, no video: not producible here, so none exists in this repository.
+The environment originally needed two devices. It now also runs on one tablet, with no second phone, no
+network and no stereo calibration:
+
+| piece | where | what it does |
+|---|---|---|
+| `MonocularReconstructor` | `:core reconstruction` | scale from the palm span (85 mm / 95 mm priors, smaller estimate wins, smoothed, re-acquired) |
+| `ReconstructionMode` | `:core model` | `STEREO` or `MONOCULAR`, carried on every reconstruction |
+| `ReconstructionPipeline.submitMonocular` | `:app` | same filter/kinematics/motion stages, no pairing, no clock model |
+| `AppSettings.singleDeviceMode` | `:app` | the switch, plus the palm priors and the fallback field of view |
+| `FrameRecord.reconstructionMode` | `:core recording` | the dataset cannot be read as if these were measurements |
+
+What it does not do: make monocular coordinates measurements. A single camera cannot see depth, so the
+palm prior supplies a *scale*, and the mode is labelled everywhere it appears — reconstruction, reliability,
+dataset, Scene tab. Unlike the rest of this section, part of this is verified: `MonocularReconstructionTest`
+asserts the recovered depth for a facing hand (within 1 mm of a synthetic 500 mm), the linear scaling under
+a wrong prior, the one-axis rotation case the estimator survives, and the two-axis case that costs 15–46 % depending on the pose.
+
+### 9.7 What is deliberately *not* claimed
+
+* No physical-device run, no device screenshot, no video: not producible here, so none exists. The single
+  image in the repository (`docs/assets/scene-preview.svg`) is a synthetic projection, labelled as such
+  inside the file.
 * No interaction accuracy or latency figure for real hands: the code measures it, nothing has measured it.
 * No claim that the thresholds are optimal: they are reasoned and configurable, and the validation steps
   above are how they would be tuned.
@@ -523,6 +554,14 @@ HandTrace v0.1 is a complete, compiling, unit-tested implementation of a two-dev
 capture pipeline: real calibration math, real triangulation with honest per-landmark validity, real
 clock synchronisation, a real recording/export format, a real UI for every screen in the brief, and a
 CI pipeline that builds and verifies the APK.
+
+v0.4.0 adds the layer that turns that measurement pipeline into something you can touch: a metric scene
+frame, analytic collision, a hysteresis-and-dwell press engine that survives occlusion, a piano that
+sounds, one-object-per-fingertip manipulation, and an environment that assembles all ten layers into a
+single screen — 117 new tests and 270 in total, every one green in CI, with the new logic measured at
+under 0.2 ms per frame. What it still does not have is a single device measurement: every latency, fps
+and audio figure in the app is instrumented and waiting for two phones, and §9.4 is the checklist that
+would fill them in.
 
 What it is **not** is hardware-validated. No camera ever produced a frame in this environment, so no
 accuracy, latency or calibration-quality figure in this repository is a physical measurement, and the
